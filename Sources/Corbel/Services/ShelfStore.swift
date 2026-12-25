@@ -147,7 +147,7 @@ final class ShelfStore {
         let url = item.url
         busy = "Reading"
         Task {
-            let text = await Task.detached { try? FileWork.recognizeText(in: url) }.value ?? ""
+            let text = (try? await blocking { try FileWork.recognizeText(in: url) }) ?? ""
             busy = nil
             guard !text.isEmpty else { return say("No text found") }
             NSPasteboard.general.clearContents()
@@ -159,12 +159,9 @@ final class ShelfStore {
     private func run(_ label: String, _ work: @escaping @Sendable () throws -> [URL]) {
         busy = label
         Task {
-            let result = await Task.detached { Result { try work() } }.value
+            let urls = try? await blocking(work)
             busy = nil
-            switch result {
-            case .success(let urls): add(urls)
-            case .failure: say("\(label) failed")
-            }
+            if let urls { add(urls) } else { say("\(label) failed") }
         }
     }
 
@@ -194,6 +191,14 @@ final class ShelfStore {
 
 extension ShelfItem {
     var isImage: Bool { UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) ?? false }
+}
+
+/// Runs work that waits for something (a program, a file, text recognition) on a dispatch queue. Swift has only as many
+/// task threads as there are cores, and Vision needs a free one to finish: blocking them can lock up for good.
+func blocking<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+    try await withCheckedThrowingContinuation { done in
+        DispatchQueue.global(qos: .userInitiated).async { done.resume(with: Result { try work() }) }
+    }
 }
 
 /// Plain file work, off the main thread.

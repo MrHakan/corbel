@@ -51,12 +51,12 @@ private func png(_ size: Int, text: String = "") -> Data {
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["CI"] == nil, "needs the on-device text model"))
-    func readsTextFromImages() throws {
+    func readsTextFromImages() async throws {
         let dir = try scratch()
         defer { try? FileManager.default.removeItem(at: dir) }
         let input = dir.appendingPathComponent("text.png")
         try png(900, text: "Hello island").write(to: input)
-        #expect(try FileWork.recognizeText(in: input).contains("Hello island"))
+        #expect(try await blocking { try FileWork.recognizeText(in: input) }.contains("Hello island"))
     }
 }
 

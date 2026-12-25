@@ -5,6 +5,7 @@
 - Convert files: drag them to the island and drop them on a format, or use Convert on the shelf. The result is saved next to
   the original, which stays as it is. Conversion is done on your Mac by [Filee](https://github.com/KnifeLemon/Filee), which
   Corbel uses if it is installed and otherwise downloads when you ask for it.
+- Copying text from an image can no longer get stuck while the Mac is busy.
 
 ## 1.0.1
 

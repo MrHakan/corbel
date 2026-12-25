@@ -82,7 +82,7 @@ final class ConvertService {
             let (archive, response) = try await URLSession.shared.download(from: url, delegate: watcher)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure(reason: "The download failed") }
             engine = .installing(nil)
-            try await Task.detached { try Self.unpack(archive, into: folder) }.value
+            try await blocking { try Self.unpack(archive, into: folder) }
             use(folder.appendingPathComponent(Self.binary))
         } catch let failure as Failure {
             engine = .failed(failure.reason)
@@ -131,7 +131,7 @@ final class ConvertService {
         guard let cli else { return }
         let new = Set(extensions.map { $0.lowercased() }).filter { !$0.isEmpty && formats[$0] == nil && !unknown.contains($0) }
         let answers = await withTaskGroup(of: (String, FileFormat?).self) { group in
-            for ext in new { group.addTask { (ext, Self.ask(cli, about: ext)) } }
+            for ext in new { group.addTask { (ext, (try? await blocking { Self.ask(cli, about: ext) }) ?? nil) } }
             return await group.reduce(into: [:]) { $0[$1.0] = .some($1.1) }
         }
         guard self.cli == cli else { return }
@@ -187,9 +187,9 @@ final class ConvertService {
         let report: @Sendable (Double) -> Void = { [weak self] fraction in
             Task { @MainActor in if self?.job === task { self?.progress = fraction } }
         }
-        return try await Task.detached {
+        return try await blocking {
             try Self.work(task, cli: cli, sources: sources, target: target, nextToOriginals: nextToOriginals, fallback: fallback, progress: report)
-        }.value
+        }
     }
 
     /// Interrupt instead of terminate: Filee then also stops the programs it started and removes unfinished files.
