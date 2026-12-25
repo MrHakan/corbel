@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.3
+
+- The pointer no longer jitters when you push it against the camera with the island open; it stays on one line.
+
 ## 1.2.2
 
 - The pointer moves freely around the notch. Sliding along the edge of the camera with the island open used to stop it

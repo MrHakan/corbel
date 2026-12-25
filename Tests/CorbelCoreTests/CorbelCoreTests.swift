@@ -218,10 +218,32 @@ private func line(_ json: String) -> Data { Data(json.utf8) }
     let notch = NotchMetrics(width: 186, height: 32, hasNotch: true)
 
     @Test func aPointerBehindTheCameraComesOutBelowIt() {
-        #expect(notch.wayOut(from: CGPoint(x: 700, y: 981), screen: screen) == CGPoint(x: 700, y: 949))
-        #expect(notch.wayOut(from: CGPoint(x: 756, y: 955), screen: screen) == CGPoint(x: 756, y: 949))
+        #expect(notch.wayOut(from: CGPoint(x: 700, y: 981), screen: screen) == CGPoint(x: 700, y: 950))
+        #expect(notch.wayOut(from: CGPoint(x: 756, y: 955), screen: screen) == CGPoint(x: 756, y: 950))
         // Where it comes out it is visible, so it isn't moved again.
-        #expect(notch.wayOut(from: CGPoint(x: 700, y: 949), screen: screen) == nil)
+        #expect(notch.wayOut(from: CGPoint(x: 700, y: 950), screen: screen) == nil)
+    }
+
+    /// Pushing against the camera has to hold the pointer still, not make it hop up and down.
+    @Test(arguments: [0.25, 1, 3, 9]) func pushingUpKeepsThePointerOnOneLine(step: CGFloat) {
+        var pointer = CGPoint(x: 700, y: 950)
+        for _ in 0..<50 {
+            pointer = CGPoint(x: pointer.x + 1, y: pointer.y + step)
+            pointer = notch.wayOut(from: pointer, screen: screen) ?? pointer
+            #expect(pointer.y == 950)
+        }
+    }
+
+    @Test func theEdgeIsTheSameWithTheOriginAtTheTop() {
+        let edge = CameraEdge(metrics: notch, screen: screen, primaryTop: 982)
+        #expect(edge.wayOut(from: CGPoint(x: 700, y: 1)) == CGPoint(x: 700, y: 32))
+        #expect(edge.wayOut(from: CGPoint(x: 700, y: 32)) == nil)
+        // The display with the camera sits below and to the left of a taller primary one.
+        let beside = CameraEdge(metrics: notch, screen: CGRect(x: -1512, y: -200, width: 1512, height: 982), primaryTop: 1440)
+        #expect(beside.wayOut(from: CGPoint(x: -756, y: 660)) == CGPoint(x: -756, y: 690))
+        #expect(beside.isNear(CGPoint(x: -756, y: 740)))
+        #expect(!beside.isNear(CGPoint(x: -756, y: 600)))
+        #expect(!beside.isNear(CGPoint(x: -500, y: 740)))
     }
 
     @Test func aVisiblePointerIsLeftAlone() {

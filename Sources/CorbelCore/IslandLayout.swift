@@ -25,10 +25,35 @@ public struct NotchMetrics: Equatable, Sendable {
     /// in the same coordinates as `screen` (origin bottom left), or nil when the pointer can be seen.
     public func wayOut(from point: CGPoint, screen: CGRect) -> CGPoint? {
         guard hasNotch, abs(point.x - screen.midX) < width / 2, point.y > screen.maxY - height, point.y <= screen.maxY + 1 else { return nil }
-        return CGPoint(x: point.x, y: screen.maxY - height - 1)
+        return CGPoint(x: point.x, y: screen.maxY - height)
     }
 
     static func even(_ value: CGFloat) -> CGFloat { (value / 2).rounded(.up) * 2 }
+}
+
+/// The same in the coordinates the pointer is moved in: origin at the top left of the primary display, y pointing down.
+public struct CameraEdge: Equatable, Sendable {
+    public var metrics: NotchMetrics
+    public var screen: CGRect
+    /// `maxY` of the primary display.
+    public var primaryTop: CGFloat
+
+    public init(metrics: NotchMetrics, screen: CGRect, primaryTop: CGFloat) {
+        self.metrics = metrics
+        self.screen = screen
+        self.primaryTop = primaryTop
+    }
+
+    public func wayOut(from point: CGPoint) -> CGPoint? {
+        metrics.wayOut(from: flip(point), screen: screen).map(flip)
+    }
+
+    /// Whether the pointer, with its origin at the bottom left, could be behind the camera a moment from now.
+    public func isNear(_ point: CGPoint) -> Bool {
+        metrics.hasNotch && abs(point.x - screen.midX) < metrics.width / 2 + 60 && point.y > screen.maxY - metrics.height - 60
+    }
+
+    private func flip(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x, y: primaryTop - point.y) }
 }
 
 public enum IslandPhase: Equatable, Sendable {
