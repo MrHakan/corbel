@@ -72,6 +72,8 @@ turn them on.
 
 Displays without a notch get a slim floating handle that opens the same way.
 
+<p align="center"><img src="assets/settings.png" width="760" alt="The settings, with a live preview of the island on top"></p>
+
 ## Shortcuts
 
 | | |

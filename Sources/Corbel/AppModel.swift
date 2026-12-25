@@ -61,6 +61,18 @@ enum Peek: Equatable {
     case notice(Notice)
 }
 
+extension Accent {
+    var color: Color {
+        switch self {
+        case .white: .white
+        case .blue: Color(red: 0.40, green: 0.66, blue: 1.0)
+        case .mint: Color(red: 0.45, green: 0.87, blue: 0.73)
+        case .amber: Color(red: 1.0, green: 0.76, blue: 0.40)
+        case .rose: Color(red: 1.0, green: 0.55, blue: 0.62)
+        }
+    }
+}
+
 /// Shared by every display: what is going on. Where and how it shows is each island's own business.
 @MainActor @Observable
 final class AppModel {
@@ -99,16 +111,7 @@ final class AppModel {
         }
     }
 
-    var accent: Color {
-        switch prefs.accent {
-        case .white: .white
-        case .blue: Color(red: 0.40, green: 0.66, blue: 1.0)
-        case .mint: Color(red: 0.45, green: 0.87, blue: 0.73)
-        case .amber: Color(red: 1.0, green: 0.76, blue: 0.40)
-        case .rose: Color(red: 1.0, green: 0.55, blue: 0.62)
-        }
-    }
-
+    var accent: Color { prefs.accent.color }
     var mediaTint: Color { prefs.coverTint ? media.tint : accent }
 
     /// Music worth showing in the closed island: playing, or paused a moment ago.

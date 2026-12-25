@@ -15,6 +15,10 @@ final class IslandPresenter {
     var metrics: NotchMetrics
     var tab: Tab = .home
     var isExpanded = false
+    /// The open island is built but invisible, ready to appear without a hitch.
+    var isPrepared = false
+    /// Drawn inside the settings window instead of on the screen.
+    @ObservationIgnored var isPreview = false
     var isHovering = false
     var isDropTargeted = false
     var dropZone = DropZone.shelf

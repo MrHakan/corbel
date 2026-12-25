@@ -10,15 +10,75 @@ enum Ink {
     static let fillHover = Color.white.opacity(0.13)
 }
 
+/// For surfaces that are one big button: they grow a little under the pointer and give way when pressed.
+struct LiftButton: ButtonStyle {
+    var radius: CGFloat = 16
+    var isOn = false
+
+    func makeBody(configuration: Configuration) -> some View { Look(configuration: configuration, style: self) }
+
+    private struct Look: View {
+        let configuration: Configuration
+        let style: LiftButton
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .modifier(LiftSurface(radius: style.radius, isOn: style.isOn, isLifted: hovering, isPressed: configuration.isPressed))
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+struct LiftSurface: ViewModifier {
+    var radius: CGFloat = 16
+    var isOn = false
+    var isLifted = false
+    var isPressed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background {
+                shape.fill(isLifted ? Ink.fillHover : Ink.fill)
+                shape.fill(.tint).opacity(isOn ? 0.08 : 0)
+            }
+            .overlay { shape.strokeBorder(.tint, lineWidth: 1).opacity(isOn ? 0.35 : 0) }
+            .contentShape(shape)
+            .scaleEffect(reduceMotion ? 1 : isPressed ? 0.975 : isLifted ? 1.022 : 1)
+            .animation(.spring(response: 0.26, dampingFraction: 0.7), value: isLifted)
+            .animation(.spring(response: 0.2, dampingFraction: 0.75), value: isPressed)
+            .animation(.easeOut(duration: 0.2), value: isOn)
+    }
+}
+
+/// With an action the whole card is the button; smaller buttons inside keep working on their own.
 struct Card<Content: View>: View {
-    var padding: CGFloat = 12
+    var isOn = false
+    var action: (() -> Void)?
     @ViewBuilder var content: Content
+    @State private var hovering = false
 
     var body: some View {
-        content
-            .padding(padding)
+        let surface = content
+            .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Ink.fill, in: .rect(cornerRadius: 16, style: .continuous))
+            .modifier(LiftSurface(isOn: isOn, isLifted: hovering && action != nil))
+        if let action {
+            surface.onHover { hovering = $0 }.onTapGesture(perform: action)
+        } else {
+            surface
+        }
+    }
+}
+
+/// Looks like a PillButton, for places where the surface around it is the button.
+struct Pill: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Ink.primary).padding(.horizontal, 10).frame(height: 26).background(Ink.fillHover, in: .capsule)
     }
 }
 

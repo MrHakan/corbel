@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0
+
+- The island opens and closes as one shape. Before, the closed and the open island faded into each other halfway.
+- The pointer no longer disappears behind the camera while the island is open; it comes out just below.
+- Cards are buttons all over: focus timer, keep awake, eye breaks and the next event react wherever you click, and grow a
+  little under the pointer.
+- Picking something from the clipboard history says "Copied" right on the card.
+- New settings with a live preview of the island, a page for each feature and far less to read.
+
 ## 1.1.0
 
 - Convert files: drag them to the island and drop them on a format, or use Convert on the shelf. The result is saved next to

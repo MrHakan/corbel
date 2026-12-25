@@ -41,12 +41,16 @@ struct IslandView: View {
         let shape = IslandShape(flare: layout.flare, radius: layout.radius, floats: !presenter.metrics.hasNotch)
         let lifted = phase == .expanded || phase == .notice
         let spring: Animation = reduceMotion ? .easeOut(duration: 0.15)
-            : .spring(response: phase == .expanded ? 0.40 : 0.34, dampingFraction: phase == .expanded ? 0.80 : 0.86)
+            : .spring(response: phase == .expanded ? 0.44 : 0.36, dampingFraction: phase == .expanded ? 0.82 : 0.92)
 
         ZStack(alignment: .top) {
-            content(phase)
+            // The stack makes this one lasting view. Without it, everything below would belong to whichever case of the
+            // switch is showing, and the island would fade from one shape to another instead of growing.
+            ZStack(alignment: .top) { glance(phase) }
                 .padding(.horizontal, layout.flare)
                 .frame(width: layout.size.width, height: layout.size.height, alignment: .top)
+                // Not in the stack: the closed content would be stretched to the size of the open one.
+                .overlay(alignment: .top) { if presenter.isPrepared || phase == .expanded { open(phase == .expanded) } }
                 .background { surface(expanded: phase == .expanded) }
                 .clipShape(shape)
                 .overlay {
@@ -68,20 +72,34 @@ struct IslandView: View {
         .tint(model.accent)
     }
 
-    @ViewBuilder private func surface(expanded: Bool) -> some View {
-        if model.prefs.surface == .smoke, expanded {
-            ZStack {
-                Backdrop()
+    /// The black stays in place and only clears for the glass, so closed and open share one surface.
+    private func surface(expanded: Bool) -> some View {
+        let isGlass = model.prefs.surface == .smoke
+        return ZStack {
+            if isGlass, presenter.isPrepared || expanded {
+                if presenter.isPreview { Rectangle().fill(.ultraThinMaterial) } else { Backdrop() }
                 // Solid beside the camera so the notch stays invisible, then clearing downwards.
                 LinearGradient(stops: [.init(color: .black, location: 0.12), .init(color: .black.opacity(0.52), location: 0.6)],
                                startPoint: .top, endPoint: .bottom)
             }
-        } else {
-            Color.black
+            Color.black.opacity(isGlass && expanded ? 0 : 1)
         }
     }
 
-    @ViewBuilder private func content(_ phase: IslandPhase) -> some View {
+    /// Laid out at its final size from the start: the island uncovers it, nothing in it has to move over.
+    private func open(_ isOpen: Bool) -> some View {
+        let layout = IslandLayout(phase: .expanded, metrics: presenter.metrics)
+        return ExpandedView(model: model, presenter: presenter)
+            .frame(width: layout.size.width - layout.flare * 2, height: layout.size.height, alignment: .top)
+            .scaleEffect(isOpen || reduceMotion ? 1 : 0.92, anchor: .top)
+            .blur(radius: isOpen || reduceMotion ? 0 : 8)
+            .opacity(isOpen ? 1 : 0)
+            .animation(isOpen ? .easeOut(duration: 0.26).delay(0.05) : .easeOut(duration: 0.12), value: isOpen)
+            .allowsHitTesting(isOpen)
+            .accessibilityHidden(!isOpen)
+    }
+
+    @ViewBuilder private func glance(_ phase: IslandPhase) -> some View {
         let quick = AnyTransition.opacity.animation(.easeOut(duration: 0.14))
         switch phase {
         case .idle:
@@ -95,9 +113,7 @@ struct IslandView: View {
                 NoticeView(notice: notice, model: model, topInset: presenter.metrics.hasNotch ? presenter.metrics.height : 8).transition(quick)
             }
         case .expanded:
-            ExpandedView(model: model, presenter: presenter)
-                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .top)).animation(.easeOut(duration: 0.24).delay(0.05)),
-                                        removal: .opacity.animation(.easeOut(duration: 0.1))))
+            Color.clear
         }
     }
 

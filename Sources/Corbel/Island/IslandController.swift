@@ -14,6 +14,7 @@ final class IslandController: IslandHostDelegate {
 
     private var pending: DispatchWorkItem?
     private var settle: DispatchWorkItem?
+    private var retirement: DispatchWorkItem?
     private var clickAway: Any?
     private var isMenuOpen = false
     private var menuObservers: [NSObjectProtocol] = []
@@ -38,6 +39,7 @@ final class IslandController: IslandHostDelegate {
         isGone = true
         pending?.cancel()
         settle?.cancel()
+        retirement?.cancel()
         stopClickAway()
         menuObservers.forEach(NotificationCenter.default.removeObserver)
         panel.orderOut(nil)
@@ -71,10 +73,8 @@ final class IslandController: IslandHostDelegate {
     }
 
     private func frame(for layout: IslandLayout) -> CGRect {
-        let margin: CGFloat = switch presenter.phase {
-        case .expanded, .notice: 44
-        default: 8
-        }
+        let layout = presenter.isPrepared ? IslandLayout(phase: .expanded, metrics: presenter.metrics) : layout
+        let margin: CGFloat = presenter.isPrepared || presenter.phase == .notice ? 44 : 8
         let width = layout.size.width + margin * 2, height = layout.size.height + layout.offset + margin
         return CGRect(x: screenFrame.midX - width / 2, y: screenFrame.maxY - height, width: width, height: height)
     }
@@ -109,6 +109,29 @@ final class IslandController: IslandHostDelegate {
 
     // MARK: Opening and closing
 
+    /// Builds the open island out of sight and gives the window its room first. Doing that while the island is
+    /// already moving costs the first four or five frames, which is exactly where the eye notices.
+    private func prepare() {
+        retirement?.cancel()
+        guard !presenter.isPrepared else { return }
+        presenter.isPrepared = true
+        settle?.cancel()
+        place(frame(for: presenter.layout), presenter.layout)
+        host.layoutSubtreeIfNeeded()
+    }
+
+    /// The counterpart, once the island has been closed and left alone for a moment.
+    private func retire() {
+        retirement?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !presenter.isExpanded, !presenter.isHovering else { return }
+            presenter.isPrepared = false
+            applyLayout(animated: false)
+        }
+        retirement = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
+    }
+
     func expand(_ tab: Tab? = nil, byShortcut: Bool = false) {
         pending?.cancel()
         if let tab, model.tabs.contains(tab) { presenter.tab = tab }
@@ -116,8 +139,10 @@ final class IslandController: IslandHostDelegate {
         guard !presenter.isExpanded else { return }
         model.dismissPeek()
         model.clipboard.checkPermission()
+        prepare()
         presenter.isExpanded = true
         startClickAway()
+        pointerMoved()
         if byShortcut, presenter.tab == .clipboard {
             panel.mayBecomeKey = true
             panel.makeKey()
@@ -131,6 +156,8 @@ final class IslandController: IslandHostDelegate {
         stopClickAway()
         guard presenter.isExpanded else { return }
         presenter.isExpanded = false
+        presenter.focusSearch = 0
+        retire()
         presenter.isDropTargeted = false
         presenter.dropZone = .shelf
         // Only leaving the screen hands the keyboard back to the app the user was typing in.
@@ -152,12 +179,13 @@ final class IslandController: IslandHostDelegate {
 
     func pointerEntered() {
         pending?.cancel()
+        if presenter.phase != .notice { prepare() }
         presenter.isHovering = true
         guard !presenter.isExpanded else { return }
         presenter.tap()
         // Notices have buttons of their own; opening would pull them away from under the pointer.
         guard model.prefs.openGesture == .hover, presenter.phase != .notice else { return }
-        after(0.18) { [weak self] in
+        after(0.14) { [weak self] in
             guard let self, presenter.isHovering, NSEvent.pressedMouseButtons == 0 else { return }
             expand()
         }
@@ -165,8 +193,19 @@ final class IslandController: IslandHostDelegate {
 
     func pointerExited() {
         presenter.isHovering = false
-        guard presenter.isExpanded else { pending?.cancel(); return }
+        guard presenter.isExpanded else { pending?.cancel(); return retire() }
         after(0.35) { [weak self] in self?.closeIfAway() }
+    }
+
+    /// The camera is a wall for the pointer while the island is open: it slides along the edge instead of vanishing.
+    func pointerMoved() {
+        guard presenter.isExpanded, NSEvent.pressedMouseButtons == 0,
+              let exit = presenter.metrics.wayOut(from: NSEvent.mouseLocation, screen: screenFrame),
+              // With a display above this one, the way up leads through here.
+              !NSScreen.screens.contains(where: { $0.frame.minY >= screenFrame.maxY - 1 && $0.frame.minX < exit.x && $0.frame.maxX > exit.x }) else { return }
+        CGWarpMouseCursorPosition(CGPoint(x: exit.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - exit.y))
+        // Without this, macOS ignores the mouse for a quarter of a second after moving the pointer.
+        CGAssociateMouseAndMouseCursorPosition(1)
     }
 
     private func closeIfAway() {

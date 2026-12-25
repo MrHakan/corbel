@@ -260,6 +260,7 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
     var point = CGPoint.zero
     func pointerEntered() {}
     func pointerExited() {}
+    func pointerMoved() {}
     func swiped(down: Bool) {}
     func dragEntered(_ board: NSPasteboard) {}
     func dragMoved(to point: CGPoint) { self.point = point }
@@ -311,5 +312,121 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
             }
         }
         return box.isNull ? nil : CGPoint(x: box.midX / scale, y: view.bounds.height - box.midY / scale)
+    }
+}
+
+@MainActor @Suite struct IslandTests {
+    private func model() throws -> (AppModel, URL) {
+        let dir = try scratch()
+        return (AppModel(prefs: Prefs(store: UserDefaults(suiteName: "corbel.tests.\(UUID().uuidString)")!), shelf: ShelfStore(root: dir, persists: false)), dir)
+    }
+
+    private func brightPixels(_ view: some View, in area: CGRect) -> Int {
+        let host = NSHostingView(rootView: view)
+        host.frame = CGRect(x: 0, y: 0, width: 760, height: 120)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return 0 }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+        var count = 0
+        for y in Int(area.minY * scale)..<Int(area.maxY * scale) {
+            for x in Int(area.minX * scale)..<Int(area.maxX * scale) where (bitmap.colorAt(x: x, y: y)?.redComponent ?? 0) > 0.8 { count += 1 }
+        }
+        return count
+    }
+
+    /// The open island is built before it is shown. That must not push what the closed one shows out of sight.
+    @Test func closedContentStaysWhileTheOpenIslandWaits() throws {
+        let (model, dir) = try model()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        model.show(.level(Level(kind: .volume, value: 0.6)), for: 60)
+        for prepared in [false, true] {
+            let presenter = IslandPresenter(model: model, metrics: NotchMetrics(width: 186, height: 32, hasNotch: true))
+            presenter.isPrepared = prepared
+            let island = IslandView(model: model, presenter: presenter).frame(width: 760, height: 120)
+            #expect(brightPixels(island, in: CGRect(x: 473, y: 8, width: 100, height: 16)) > 150, "level bar, prepared: \(prepared)")
+        }
+    }
+
+    /// One black shape that grows and shrinks. If SwiftUI took the open island for a new view it would fade one in and the
+    /// other out instead, and what is behind the island would shine through both.
+    @Test(arguments: [Surface.black, .smoke]) func theIslandNeverTurnsTransparentWhileItMoves(surface: Surface) throws {
+        let (model, dir) = try model()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        model.prefs.surface = surface
+        let presenter = IslandPresenter(model: model, metrics: NotchMetrics(width: 186, height: 32, hasNotch: true))
+        presenter.isPrepared = true
+        let host = NSHostingView(rootView: IslandView(model: model, presenter: presenter).frame(width: 760, height: 320).background(.white))
+        host.frame = CGRect(x: 0, y: 0, width: 760, height: 320)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        for open in [true, false] {
+            presenter.isExpanded = open
+            for _ in 0..<12 {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.025))
+                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                // Beside the center line, high enough to be inside the closed island as well.
+                let color = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2 + 20, y: bitmap.pixelsHigh * 3 / 320))
+                #expect(color.brightnessComponent < 0.06, "\(surface), \(open ? "opening" : "closing")")
+            }
+        }
+    }
+
+    /// The whole card reacts, not just the small switch or symbol on it.
+    @Test func aCardIsPressedAnywhere() throws {
+        for point in [CGPoint(x: 14, y: 30), CGPoint(x: 112, y: 8), CGPoint(x: 205, y: 50)] {
+            var rows = 0, cards = 0
+            let row = GlanceRow(title: "Keep awake", action: { rows += 1 }) { Text("Off") } icon: { Image(systemName: "cup.and.saucer") } trailing: { Image(systemName: "power") }
+            let card = Card(action: { cards += 1 }) { Text("Off") }
+            try click(row.frame(width: 224, height: 60), at: point)
+            try click(card.frame(width: 224, height: 60), at: point)
+            #expect(rows == 1, "row at \(point)")
+            #expect(cards == 1, "card at \(point)")
+        }
+    }
+
+    /// The switch on a card is a button inside a button. One press must not count twice.
+    @Test func theSmallSwitchOnACardCountsOnce() throws {
+        var presses = 0
+        let card = Card(action: { presses += 1 }) {
+            HStack { Text("Keep awake"); Spacer(); Switch(isOn: false, tint: .white, label: "Keep awake") { presses += 1 } }
+        }
+        try click(card.frame(width: 224, height: 60), at: CGPoint(x: 196, y: 38))
+        #expect(presses == 1)
+    }
+
+    @Test func pickingAClipCopiesItAndKeepsItsPlaceWhileItAnswers() throws {
+        let (model, dir) = try model()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let board = NSPasteboard.withUniqueName(), clipboard = ClipboardService(board: board)
+        defer { board.releaseGlobally() }
+        clipboard.preview([Clip(content: .text("first")), Clip(content: .text("second"))])
+        let presenter = IslandPresenter(model: model, metrics: NotchMetrics(width: 186, height: 32, hasNotch: true))
+        // Second card, below its text.
+        try click(ClipboardTab(clipboard: clipboard, presenter: presenter).frame(width: 600, height: 150), at: CGPoint(x: 210, y: 40), size: CGSize(width: 600, height: 150))
+        #expect(board.string(forType: .string) == "second")
+        #expect(clipboard.history.clips.first?.content == .text("second"))
+    }
+
+    /// Straight to the window: waiting on the app's event queue in here ends the whole test process, with exit code 0.
+    private func click(_ view: some View, at point: CGPoint, size: CGSize = CGSize(width: 224, height: 60)) throws {
+        let window = IslandPanel()
+        window.setFrame(CGRect(origin: .zero, size: size), display: false)
+        window.alphaValue = 0.01
+        window.ignoresMouseEvents = true
+        window.contentView = NSHostingView(rootView: view)
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1,
+                                                             pressure: type == .leftMouseDown ? 1 : 0)))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        }
     }
 }

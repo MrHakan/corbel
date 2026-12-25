@@ -21,6 +21,13 @@ public struct NotchMetrics: Equatable, Sendable {
         return NotchMetrics(width: even(right.minX - left.maxX), height: safeTop, hasNotch: true)
     }
 
+    /// There are no pixels behind the camera, so a pointer in there is invisible. Returns the nearest spot below it,
+    /// in the same coordinates as `screen` (origin bottom left), or nil when the pointer can be seen.
+    public func wayOut(from point: CGPoint, screen: CGRect) -> CGPoint? {
+        guard hasNotch, abs(point.x - screen.midX) < width / 2, point.y > screen.maxY - height, point.y <= screen.maxY + 1 else { return nil }
+        return CGPoint(x: point.x, y: screen.maxY - height - 2)
+    }
+
     static func even(_ value: CGFloat) -> CGFloat { (value / 2).rounded(.up) * 2 }
 }
 

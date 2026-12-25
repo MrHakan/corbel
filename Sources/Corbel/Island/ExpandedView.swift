@@ -115,24 +115,23 @@ struct HomeTab: View {
         switch kind {
         case .timer:
             if let timer = model.timer {
-                GlanceRow(title: timer.isPaused ? "Paused" : "Focus") { TimerText(timer: timer) } icon: {
+                GlanceRow(title: timer.isPaused ? "Paused" : "Focus", isOn: !timer.isPaused, hint: timer.isPaused ? "Resumes the timer" : "Pauses the timer") {
+                    model.toggleTimer()
+                } detail: { TimerText(timer: timer) } icon: {
                     TimerRing(timer: timer, tint: model.accent, width: 3).frame(width: 26, height: 26)
                 } trailing: {
-                    Button { model.toggleTimer() } label: { Image(systemName: timer.isPaused ? "play.fill" : "pause.fill") }
-                        .buttonStyle(IconButton()).accessibilityLabel(timer.isPaused ? "Resume" : "Pause")
+                    Image(systemName: timer.isPaused ? "play.fill" : "pause.fill").contentTransition(.symbolEffect(.replace))
                 }
             }
         case .event:
             if let event = model.calendar.events.first {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
-                    GlanceRow(title: event.title) {
+                    GlanceRow(title: event.title, hint: "Joins the meeting", action: event.meeting.map { link in { NSWorkspace.shared.open(link) } }) {
                         Text("\(Clock.until(event.start, now: context.date)) · \(event.start.formatted(date: .omitted, time: .shortened))")
                     } icon: {
                         Capsule().fill(event.color).frame(width: 4, height: 30)
                     } trailing: {
-                        if let link = event.meeting {
-                            Button("Join") { NSWorkspace.shared.open(link) }.buttonStyle(PillButton())
-                        }
+                        if event.meeting != nil { Pill("Join") }
                     }
                 }
             }
@@ -145,32 +144,41 @@ struct HomeTab: View {
                 } trailing: { EmptyView() }
             }
         case .focus:
-            GlanceRow(title: "Focus") { Text("25 minute timer") } icon: {
+            GlanceRow(title: "Focus", hint: "Starts the timer") { model.startTimer(minutes: 25) } detail: { Text("25 minute timer") } icon: {
                 Image(systemName: "timer").font(.system(size: 17, weight: .medium)).foregroundStyle(Ink.secondary)
-            } trailing: {
-                Button { model.startTimer(minutes: 25) } label: { Image(systemName: "play.fill") }
-                    .buttonStyle(IconButton()).accessibilityLabel("Start a 25 minute timer")
-            }
+            } trailing: { Image(systemName: "play.fill") }
         case .awake:
-            GlanceRow(title: "Keep awake") { Text(model.awake.isOn ? "On" : "Off") } icon: {
+            GlanceRow(title: "Keep awake", isOn: model.awake.isOn, hint: model.awake.isOn ? "Turns it off" : "Turns it on") { model.awake.toggle() } detail: {
+                Text(model.awake.isOn ? "On" : "Off")
+            } icon: {
                 Image(systemName: model.awake.isOn ? "cup.and.saucer.fill" : "cup.and.saucer").font(.system(size: 15, weight: .medium))
                     .foregroundStyle(model.awake.isOn ? model.accent : Ink.secondary)
             } trailing: {
-                Button { model.awake.isOn ? model.awake.stop() : model.awake.start() } label: { Image(systemName: "power") }
-                    .buttonStyle(IconButton(isOn: model.awake.isOn, tint: model.accent))
-                    .accessibilityLabel(model.awake.isOn ? "Turn keep awake off" : "Turn keep awake on")
+                Image(systemName: "power").foregroundStyle(model.awake.isOn ? model.accent : Ink.secondary)
             }
         }
     }
 }
 
+/// With an action the whole row is the button, not just the symbol at its end.
 struct GlanceRow<Detail: View, Icon: View, Trailing: View>: View {
     let title: String
+    var isOn = false
+    var hint = ""
+    var action: (() -> Void)?
     @ViewBuilder var detail: Detail
     @ViewBuilder var icon: Icon
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
+        if let action {
+            Button(action: action) { row }.buttonStyle(LiftButton(isOn: isOn)).accessibilityHint(hint)
+        } else {
+            row.modifier(LiftSurface())
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 10) {
             icon.frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
@@ -179,11 +187,11 @@ struct GlanceRow<Detail: View, Icon: View, Trailing: View>: View {
             }
             .lineLimit(1)
             Spacer(minLength: 0)
-            trailing.font(.system(size: 11, weight: .semibold))
+            trailing.font(.system(size: 11, weight: .semibold)).foregroundStyle(Ink.secondary).frame(minWidth: 28)
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
         .frame(maxHeight: .infinity)
-        .background(Ink.fill, in: .rect(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -311,7 +319,7 @@ struct ToolsTab: View {
     }
 
     private var focus: some View {
-        Card {
+        Card(isOn: model.timer?.isPaused == false, action: model.timer == nil ? nil : { model.toggleTimer() }) {
             VStack(alignment: .leading, spacing: 0) {
                 title("Focus", "timer")
                 Spacer(minLength: 6)
@@ -345,12 +353,12 @@ struct ToolsTab: View {
     }
 
     private var awake: some View {
-        Card {
+        Card(isOn: model.awake.isOn, action: { model.awake.toggle() }) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     title("Keep awake", "cup.and.saucer.fill")
                     Spacer()
-                    Switch(isOn: model.awake.isOn, tint: model.accent, label: "Keep awake") { model.awake.isOn ? model.awake.stop() : model.awake.start() }
+                    Switch(isOn: model.awake.isOn, tint: model.accent, label: "Keep awake") { model.awake.toggle() }
                 }
                 Spacer(minLength: 0)
                 Group {
@@ -372,15 +380,16 @@ struct ToolsTab: View {
     }
 
     private var eyes: some View {
-        Card {
+        let toggle = {
+            model.prefs.eyeBreaks.toggle()
+            model.scheduleEyeBreak()
+        }
+        return Card(isOn: model.prefs.eyeBreaks, action: toggle) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     title("Eye breaks", "eye.fill")
                     Spacer()
-                    Switch(isOn: model.prefs.eyeBreaks, tint: model.accent, label: "Eye breaks") {
-                        model.prefs.eyeBreaks.toggle()
-                        model.scheduleEyeBreak()
-                    }
+                    Switch(isOn: model.prefs.eyeBreaks, tint: model.accent, label: "Eye breaks", action: toggle)
                 }
                 Spacer(minLength: 0)
                 if let next = model.nextEyeBreak {
@@ -408,10 +417,7 @@ struct TileButton: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(.system(size: 12.5, weight: .medium)).monospacedDigit()
-                .background(hovering ? Ink.fillHover : Ink.fill, in: .rect(cornerRadius: 10, style: .continuous))
-                .contentShape(.rect)
-                .scaleEffect(configuration.isPressed ? 0.96 : 1)
-                .animation(.easeOut(duration: 0.12), value: hovering)
+                .modifier(LiftSurface(radius: 10, isLifted: hovering, isPressed: configuration.isPressed))
                 .onHover { hovering = $0 }
         }
     }
@@ -425,16 +431,21 @@ struct Switch: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Capsule().fill(isOn ? tint : .white.opacity(0.18))
-                .frame(width: 32, height: 19)
-                .overlay(alignment: isOn ? .trailing : .leading) {
-                    Circle().fill(isOn ? .black : .white).padding(2.5)
-                }
-                .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isOn)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityValue(isOn ? "On" : "Off")
+        Button(action: action) { SwitchShape(isOn: isOn, tint: tint) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityValue(isOn ? "On" : "Off")
+    }
+}
+
+struct SwitchShape: View {
+    let isOn: Bool
+    let tint: Color
+
+    var body: some View {
+        Capsule().fill(isOn ? tint : .white.opacity(0.18))
+            .frame(width: 32, height: 19)
+            .overlay(alignment: isOn ? .trailing : .leading) { Circle().fill(isOn ? .black : .white).padding(2.5) }
+            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isOn)
     }
 }

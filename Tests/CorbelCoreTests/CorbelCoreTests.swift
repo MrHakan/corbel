@@ -195,3 +195,21 @@ private func line(_ json: String) -> Data { Data(json.utf8) }
         #expect(progress.fraction == 0.5)
     }
 }
+
+@Suite struct HiddenPointerTests {
+    let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+    let notch = NotchMetrics(width: 186, height: 32, hasNotch: true)
+
+    @Test func aPointerBehindTheCameraComesOutBelowIt() {
+        #expect(notch.wayOut(from: CGPoint(x: 700, y: 981), screen: screen) == CGPoint(x: 700, y: 948))
+        #expect(notch.wayOut(from: CGPoint(x: 756, y: 955), screen: screen) == CGPoint(x: 756, y: 948))
+        // Where it comes out it is visible, so it isn't moved again.
+        #expect(notch.wayOut(from: CGPoint(x: 700, y: 948), screen: screen) == nil)
+    }
+
+    @Test func aVisiblePointerIsLeftAlone() {
+        #expect(notch.wayOut(from: CGPoint(x: 600, y: 981), screen: screen) == nil)
+        #expect(notch.wayOut(from: CGPoint(x: 756, y: 900), screen: screen) == nil)
+        #expect(NotchMetrics(width: 186, height: 32, hasNotch: false).wayOut(from: CGPoint(x: 756, y: 981), screen: screen) == nil)
+    }
+}

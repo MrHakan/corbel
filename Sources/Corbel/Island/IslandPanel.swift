@@ -33,6 +33,7 @@ final class IslandPanel: NSPanel {
 protocol IslandHostDelegate: AnyObject {
     func pointerEntered()
     func pointerExited()
+    func pointerMoved()
     func swiped(down: Bool)
     func dragEntered(_ board: NSPasteboard)
     func dragMoved(to point: CGPoint)
@@ -83,7 +84,7 @@ final class IslandHostView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: islandRect, options: [.mouseEnteredAndExited, .activeAlways], owner: self)
+        let area = NSTrackingArea(rect: islandRect, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways], owner: self)
         addTrackingArea(area)
         tracking = area
         // The island can grow or shrink under a pointer that doesn't move.
@@ -95,6 +96,7 @@ final class IslandHostView: NSView {
 
     override func mouseEntered(with event: NSEvent) { setInside(true) }
     override func mouseExited(with event: NSEvent) { setInside(false) }
+    override func mouseMoved(with event: NSEvent) { delegate?.pointerMoved() }
 
     private func setInside(_ inside: Bool) {
         isInside = inside

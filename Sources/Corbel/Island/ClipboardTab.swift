@@ -6,17 +6,24 @@ struct ClipboardTab: View {
     @Bindable var presenter: IslandPresenter
     @State private var query = ""
     @State private var copied: UUID?
+    /// The list as it was when something was picked. Copying moves a clip to the front, and it shouldn't run off while it answers.
+    @State private var held: [Clip]?
     @FocusState private var isSearching: Bool
 
     var body: some View {
-        let clips = clipboard.history.matching(query)
+        let clips = held ?? clipboard.history.matching(query)
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .semibold)).foregroundStyle(Ink.tertiary)
-                    TextField("Search clipboard", text: $query)
-                        .textFieldStyle(.plain).font(.system(size: 12)).focused($isSearching)
-                        .onSubmit { if let first = clips.first { copy(first) } }
+                    if presenter.isPreview {
+                        Text("Search clipboard").font(.system(size: 12)).foregroundStyle(Ink.tertiary)
+                        Spacer(minLength: 0)
+                    } else {
+                        TextField("Search clipboard", text: $query)
+                            .textFieldStyle(.plain).font(.system(size: 12)).focused($isSearching)
+                            .onSubmit { if let first = clips.first { copy(first) } }
+                    }
                 }
                 .padding(.horizontal, 10).frame(height: 26).background(Ink.fill, in: .capsule)
                 Button("Clear") { clipboard.clear() }.buttonStyle(PillButton()).disabled(!clipboard.history.clips.contains { !$0.isPinned })
@@ -29,19 +36,25 @@ struct ClipboardTab: View {
                     LazyHStack(spacing: 8) {
                         ForEach(clips) { clip in
                             ClipCard(clip: clip, isCopied: copied == clip.id, clipboard: clipboard) { copy(clip) }
+                                .opacity(copied == nil || copied == clip.id ? 1 : 0.35)
                         }
                     }
                 }
+                .scrollClipDisabled()
             }
         }
         .onChange(of: presenter.focusSearch, initial: true) { if presenter.focusSearch > 0 { isSearching = true } }
     }
 
     private func copy(_ clip: Clip) {
+        guard copied == nil else { return }
+        held = clipboard.history.matching(query)
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.62)) { copied = clip.id }
         clipboard.copy(clip)
-        copied = clip.id
         presenter.tap()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { presenter.close() }
+        // Long enough to be seen, short enough to go straight back to pasting.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { presenter.close() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { (copied, held) = (nil, nil) }
     }
 
     private var empty: some View {
@@ -80,21 +93,20 @@ struct ClipCard: View {
                 preview.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).clipped()
                 HStack(spacing: 5) {
                     if let icon = sourceIcon { Image(nsImage: icon).resizable().frame(width: 13, height: 13) }
-                    Text(isCopied ? "Copied" : label).font(.system(size: 10, weight: .medium)).foregroundStyle(isCopied ? Ink.primary : Ink.tertiary).lineLimit(1)
+                    Text(label).font(.system(size: 10, weight: .medium)).foregroundStyle(Ink.tertiary).lineLimit(1)
                     Spacer(minLength: 0)
                     if clip.isPinned, !hovering { Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(Ink.secondary) }
                 }
                 .frame(height: 14)
             }
             .padding(10)
-            .frame(width: 142)
+            .frame(width: 134)
             .frame(maxHeight: .infinity)
-            .background(hovering || isCopied ? Ink.fillHover : Ink.fill, in: .rect(cornerRadius: 14, style: .continuous))
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(LiftButton(radius: 14))
+        .overlay { if isCopied { CopiedMark().transition(.scale(scale: 0.8).combined(with: .opacity)) } }
         .overlay(alignment: .bottomTrailing) {
-            if hovering {
+            if hovering, !isCopied {
                 HStack(spacing: 0) {
                     Button { clipboard.togglePin(clip) } label: { Image(systemName: clip.isPinned ? "pin.slash.fill" : "pin.fill") }
                         .accessibilityLabel(clip.isPinned ? "Unpin" : "Pin")
@@ -147,6 +159,23 @@ struct ClipCard: View {
     private var sourceIcon: NSImage? {
         guard let id = clip.sourceBundleID, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
         return NSWorkspace.shared.icon(forFile: url.path)
+    }
+}
+
+/// Covers the card that was picked: it is on the clipboard now.
+private struct CopiedMark: View {
+    @State private var bounce = 0
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.tint)
+            .overlay {
+                VStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 26, weight: .semibold)).symbolEffect(.bounce, value: bounce)
+                    Text("Copied").font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(.black)
+            }
+            .onAppear { bounce += 1 }
     }
 }
 

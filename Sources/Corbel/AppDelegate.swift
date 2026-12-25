@@ -83,9 +83,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func showSettings() {
         if settings == nil {
-            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 520),
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: SettingsView.size),
                                   styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
-            window.title = "Corbel"
+            window.title = "Corbel Settings"
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.isMovableByWindowBackground = true
+            // Dark like the island it is about.
+            window.appearance = NSAppearance(named: .darkAqua)
             window.contentView = NSHostingView(rootView: SettingsView(model: model))
             window.isReleasedWhenClosed = false
             window.delegate = self

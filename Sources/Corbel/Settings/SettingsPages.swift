@@ -1,0 +1,554 @@
+import CorbelCore
+import ServiceManagement
+import SwiftUI
+
+/// Title on top, picture below, then what can be changed. With `isOn` the title is the switch for the whole feature.
+private struct PageLayout<Content: View>: View {
+    let page: SettingsPage
+    let stage: Stage?
+    var isOn: Binding<Bool>?
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            if let stage { stage }
+            Group { content }
+                .disabled(isOn?.wrappedValue == false)
+                .opacity(isOn?.wrappedValue == false ? 0.4 : 1)
+        }
+    }
+
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(page.title).font(.system(size: 22, weight: .bold)).foregroundStyle(Ink.primary)
+            Text(page.summary).font(.system(size: 12.5)).foregroundStyle(Ink.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var header: some View {
+        if let isOn {
+            HStack { title; MasterSwitch(title: page.title, isOn: isOn) }
+        } else {
+            title
+        }
+    }
+}
+
+private struct MasterSwitch: View {
+    let title: String
+    @Binding var isOn: Bool
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        Button { isOn.toggle() } label: {
+            HStack(spacing: 10) {
+                Text(isOn ? "On" : "Off").font(.system(size: 13, weight: .semibold)).foregroundStyle(isOn ? Ink.primary : Ink.secondary)
+                SwitchShape(isOn: isOn, tint: accent)
+            }
+            .padding(.leading, 16).padding(.trailing, 11).frame(height: 40)
+        }
+        .buttonStyle(LiftButton(radius: 20))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityAddTraits([.isButton, .isToggle])
+        .accessibilityAction { isOn.toggle() }
+    }
+}
+
+private func openPrivacy(_ pane: String) {
+    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!)
+}
+
+// MARK: General
+
+struct GeneralPage: View {
+    @Bindable var prefs: Prefs
+    let preview: IslandPreview
+    @State private var scene = PreviewScene.closed
+    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
+
+    private var login: Binding<Bool> {
+        Binding { opensAtLogin } set: { on in
+            try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+            opensAtLogin = SMAppService.mainApp.status == .enabled
+        }
+    }
+
+    var body: some View {
+        PageLayout(page: .general, stage: Stage(preview: preview, prefs: prefs, scene: $scene, isLive: true)) {
+            HStack(spacing: 10) {
+                PictureChoice(title: "Open on hover", isOn: prefs.openGesture == .hover) { prefs.openGesture = .hover } picture: {
+                    GesturePicture(symbol: "cursorarrow.motionlines", isOpen: true)
+                }
+                PictureChoice(title: "Open on click", isOn: prefs.openGesture == .click) { prefs.openGesture = .click } picture: {
+                    GesturePicture(symbol: "cursorarrow.rays", isOpen: false)
+                }
+            }
+            Tiles {
+                ToggleTile(symbol: "power", color: .green, title: "Open at login", isOn: login)
+                ToggleTile(symbol: "menubar.rectangle", color: .blue, title: "Menu bar icon", isOn: $prefs.menuBarIcon)
+                ToggleTile(symbol: "hand.tap.fill", color: .orange, title: "Haptic feedback", note: "A tap in the trackpad", isOn: $prefs.haptics)
+                ToggleTile(symbol: "moon.fill", color: .indigo, title: "Quiet in full screen", note: "No music or timer beside it", isOn: $prefs.quietInFullScreen)
+                ToggleTile(symbol: "display.2", color: .teal, title: "On every display", note: "A slim handle without a notch", isOn: $prefs.allDisplays)
+            }
+        }
+    }
+}
+
+/// The notch, the pointer, and what one does to the other.
+private struct GesturePicture: View {
+    let symbol: String
+    let isOpen: Bool
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Wallpaper()
+            IslandShape(flare: 4, radius: isOpen ? 12 : 6, floats: false).fill(.black).frame(width: isOpen ? 168 : 74, height: isOpen ? 42 : 15)
+            Image(systemName: symbol).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                .offset(x: isOpen ? 4 : 10, y: isOpen ? 24 : 12)
+        }
+    }
+}
+
+// MARK: Appearance
+
+struct LookPage: View {
+    @Bindable var prefs: Prefs
+    let preview: IslandPreview
+    @State private var scene = PreviewScene.tools
+
+    var body: some View {
+        PageLayout(page: .look, stage: Stage(preview: preview, prefs: prefs, scene: $scene,
+                                             choices: [("Tools", .tools), ("Music", .home), ("Closed", .closed)])) {
+            HStack(spacing: 10) {
+                PictureChoice(title: "Black", isOn: prefs.surface == .black) { prefs.surface = .black } picture: { SurfacePicture(isGlass: false) }
+                PictureChoice(title: "Smoked glass", isOn: prefs.surface == .smoke) { prefs.surface = .smoke } picture: { SurfacePicture(isGlass: true) }
+            }
+            HStack(spacing: 0) {
+                TileLabel(symbol: "paintpalette.fill", color: SettingsPage.look.color, title: "Accent", note: prefs.accent.rawValue.capitalized) {
+                    HStack(spacing: 10) { ForEach(Accent.allCases) { swatch($0) } }
+                }
+            }
+            .modifier(LiftSurface())
+        }
+    }
+
+    private func swatch(_ accent: Accent) -> some View {
+        let isOn = prefs.accent == accent
+        return Button { prefs.accent = accent } label: {
+            Circle().fill(accent.color).frame(width: 28, height: 28)
+                .overlay { if isOn { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.black) } }
+                .padding(4)
+                .overlay { Circle().strokeBorder(accent.color, lineWidth: 2).opacity(isOn ? 0.75 : 0) }
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accent.rawValue.capitalized)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .animation(.easeOut(duration: 0.15), value: isOn)
+    }
+}
+
+private struct SurfacePicture: View {
+    let isGlass: Bool
+
+    var body: some View {
+        let shape = IslandShape(flare: 5, radius: 14, floats: false)
+        ZStack(alignment: .top) {
+            Wallpaper()
+            shape.fill(LinearGradient(stops: [.init(color: .black, location: 0.2), .init(color: .black.opacity(isGlass ? 0.38 : 1), location: 0.85)],
+                                      startPoint: .top, endPoint: .bottom))
+                .frame(width: 176, height: 54)
+                .overlay {
+                    HStack(spacing: 6) { ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: 5).fill(.white.opacity(0.16)) } }
+                        .padding(.horizontal, 15).padding(.top, 18).padding(.bottom, 9)
+                }
+        }
+    }
+}
+
+// MARK: Music
+
+struct MusicPage: View {
+    let model: AppModel
+    @Bindable var prefs: Prefs
+    let preview: IslandPreview
+    @State private var scene = PreviewScene.home
+
+    var body: some View {
+        PageLayout(page: .music, stage: Stage(preview: preview, prefs: prefs, scene: $scene,
+                                              choices: [("Open", .home), ("Closed", .closed), ("New song", .song)], isOff: !prefs.music), isOn: $prefs.music) {
+            if prefs.music, !model.media.isAvailable { Hint(text: "This macOS version doesn't let Corbel read what's playing.") }
+            Tiles {
+                ToggleTile(symbol: "bell.fill", color: SettingsPage.music.color, title: "Announce new songs", isOn: $prefs.trackNotices)
+                    .onChange(of: prefs.trackNotices) { _, on in if on { scene = .song } }
+                ToggleTile(symbol: "photo.fill", color: .purple, title: "Color from the cover", isOn: $prefs.coverTint)
+                    .onChange(of: prefs.coverTint) { scene = .home }
+            }
+        }
+        .onChange(of: prefs.music) { preview.show(scene, prefs: prefs) }
+    }
+}
+
+// MARK: Shelf and conversion
+
+struct ShelfPage: View {
+    @Bindable var prefs: Prefs
+    let preview: IslandPreview
+    let converter: ConvertService
+    @State private var scene = PreviewScene.shelf
+    @State private var hasFFmpeg = true
+
+    var body: some View {
+        PageLayout(page: .shelf, stage: Stage(preview: preview, prefs: prefs, scene: $scene,
+                                              choices: [("Shelf", .shelf), ("Drop to convert", .convert)], isOff: !prefs.shelf), isOn: $prefs.shelf) {
+            VStack(spacing: 0) {
+                TileLabel(symbol: "arrow.triangle.2.circlepath", color: .green, title: "Convert files", note: note) { engine }
+                HStack(spacing: 8) {
+                    ForEach([("photo", "HEIC", "JPG"), ("doc.text", "DOCX", "PDF"), ("film", "MP4", "GIF"), ("tablecells", "CSV", "XLSX")], id: \.1) { example in
+                        HStack(spacing: 5) {
+                            Image(systemName: example.0).foregroundStyle(Ink.secondary)
+                            Text(example.1)
+                            Image(systemName: "arrow.right").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Ink.tertiary)
+                            Text(example.2)
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(maxWidth: .infinity).frame(height: 30)
+                        .background(Ink.fill, in: .rect(cornerRadius: 9, style: .continuous))
+                    }
+                }
+                .padding(.horizontal, 13).padding(.bottom, 13)
+                .accessibilityHidden(true)
+            }
+            .modifier(LiftSurface())
+            if converter.cli != nil, !hasFFmpeg {
+                Hint(text: "Video and audio also need ffmpeg.", button: "Copy Install Command") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString("brew install ffmpeg", forType: .string)
+                }
+            }
+        }
+        .onAppear {
+            converter.find()
+            hasFFmpeg = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].contains(where: FileManager.default.isExecutableFile)
+        }
+    }
+
+    private var note: String {
+        switch converter.engine {
+        case .missing: "Uses Filee, free, \(ConvertService.downloadSize)"
+        case .installing(let fraction): fraction.map { "Getting Filee, \(Int($0 * 100))%" } ?? "Setting up Filee…"
+        case .ready: "Done by Filee, on this Mac"
+        case .failed(let reason): reason
+        }
+    }
+
+    @ViewBuilder private var engine: some View {
+        let get = { () -> Void in Task { await converter.install() } }
+        switch converter.engine {
+        case .missing: Button("Get Filee", action: get).buttonStyle(PillButton(prominent: true))
+        case .failed: Button("Try Again", action: get).buttonStyle(PillButton(prominent: true))
+        case .installing(let fraction):
+            if let fraction { ProgressRing(value: fraction, width: 3).frame(width: 22, height: 22) } else { ProgressView().controlSize(.small) }
+        case .ready:
+            Label("Ready", systemImage: "checkmark.circle.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(.green)
+            if converter.ownsEngine { Button("Remove") { converter.uninstall() }.buttonStyle(PillButton()) }
+        }
+    }
+}
+
+// MARK: Clipboard
+
+struct ClipboardPage: View {
+    let model: AppModel
+    @Bindable var prefs: Prefs
+    let preview: IslandPreview
+    @State private var scene = PreviewScene.clipboard
+
+    var body: some View {
+        let count = model.clipboard.history.clips.count { !$0.isPinned }
+        PageLayout(page: .clipboard, stage: Stage(preview: preview, prefs: prefs, scene: $scene, isOff: !prefs.clipboard), isOn: $prefs.clipboard) {
+            if prefs.clipboard, model.clipboard.needsPermission {
+                Hint(text: "macOS is keeping the clipboard private from Corbel.", button: "Allow…") { openPrivacy("Privacy_Pasteboard") }
+            }
+            HStack(spacing: 10) {
+                fact("memorychip.fill", "Memory only", "Gone when Corbel quits")
+                fact("key.fill", "No passwords", "Marked ones are skipped")
+                fact("clock.arrow.circlepath", "Last \(model.clipboard.history.limit)", "Pinned ones stay")
+            }
+            ActionTile(symbol: "trash.fill", color: .red, title: "Clear history", note: count == 0 ? "Nothing to clear" : "\(count) item\(count == 1 ? "" : "s"), pinned ones stay") {
+                model.clipboard.clear()
+            } trailing: { Pill("Clear") }
+                .disabled(count == 0)
+        }
+    }
+
+    private func fact(_ symbol: String, _ title: String, _ note: String) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .medium)).foregroundStyle(SettingsPage.clipboard.color).frame(height: 24)
+            Text(title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Ink.primary)
+            Text(note).font(.system(size: 11)).foregroundStyle(Ink.secondary)
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity).frame(height: 92)
+        .modifier(LiftSurface())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: Today
+
+struct TodayPage: View {
+    let model: AppModel
+    @Bindable var prefs: Prefs
+    let preview: IslandPreview
+    @State private var scene = PreviewScene.today
+
+    var body: some View {
+        PageLayout(page: .today, stage: Stage(preview: preview, prefs: prefs, scene: $scene)) {
+            Tiles {
+                ToggleTile(symbol: "calendar", color: SettingsPage.today.color, title: "Next event", note: "With a reminder and Join", isOn: $prefs.calendar)
+                ToggleTile(symbol: "cloud.sun.fill", color: .blue, title: "Weather", note: prefs.weather ? prefs.place?.name ?? "Pick a city below" : "", isOn: $prefs.weather)
+            }
+            if prefs.calendar, model.calendar.isDenied {
+                Hint(text: "Corbel isn't allowed to see your calendar.", button: "Allow…") { openPrivacy("Privacy_Calendars") }
+            }
+            if prefs.weather {
+                PlacePicker(prefs: prefs)
+                Link("Weather by Open-Meteo", destination: URL(string: "https://open-meteo.com")!)
+                    .font(.system(size: 11)).foregroundStyle(Ink.tertiary).frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+    }
+}
+
+private struct PlacePicker: View {
+    @Bindable var prefs: Prefs
+    @State private var query = ""
+    @State private var results: [Place] = []
+    @FocusState private var isSearching: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 11) {
+                Badge(symbol: "mappin.and.ellipse", color: .green)
+                if let place = prefs.place {
+                    Text(place.name).font(.system(size: 13, weight: .semibold))
+                    Button("Change") { prefs.place = nil; isSearching = true }.buttonStyle(PillButton())
+                } else {
+                    TextField("Search for a city", text: $query).textFieldStyle(.plain).font(.system(size: 13)).focused($isSearching)
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 2) { unit("°C", false); unit("°F", true) }.padding(3).background(Ink.fill, in: .capsule)
+            }
+            .padding(.horizontal, 13).frame(height: 58)
+            ForEach(prefs.place == nil ? results : []) { result in
+                Button { prefs.place = result; results = []; query = "" } label: {
+                    HStack(spacing: 6) {
+                        Text(result.name).fontWeight(.semibold)
+                        Text(result.detail).foregroundStyle(Ink.secondary)
+                        Spacer()
+                    }
+                    .font(.system(size: 12.5)).lineLimit(1).padding(.leading, 54).padding(.trailing, 13).frame(height: 34).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.bottom, prefs.place == nil && !results.isEmpty ? 8 : 0)
+        .modifier(LiftSurface())
+        .task(id: query) {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            let found = await WeatherService.search(query)
+            if !Task.isCancelled { results = found }
+        }
+    }
+
+    private func unit(_ title: String, _ value: Bool) -> some View {
+        let isOn = prefs.fahrenheit == value
+        return Button { prefs.fahrenheit = value } label: {
+            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(isOn ? .black : Ink.secondary)
+                .frame(width: 36, height: 24).background(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: .capsule).contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(value ? "Fahrenheit" : "Celsius")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+// MARK: Tools
+
+struct ToolsPage: View {
+    let model: AppModel
+    @Bindable var prefs: Prefs
+    let preview: IslandPreview
+    @State private var scene = PreviewScene.tools
+
+    var body: some View {
+        PageLayout(page: .tools, stage: Stage(preview: preview, prefs: prefs, scene: $scene, choices: [("Tools", .tools), ("Eye break", .eyes)])) {
+            Tiles {
+                ToggleTile(symbol: "eye.fill", color: SettingsPage.tools.color, title: "Eye breaks", note: "20 seconds, every 20 minutes", isOn: $prefs.eyeBreaks)
+                    .onChange(of: prefs.eyeBreaks) { _, on in if on { scene = .eyes } }
+                ToggleTile(symbol: "cup.and.saucer.fill", color: .brown, title: "Keep awake", note: "While the lid is open",
+                           isOn: Binding { model.awake.isOn } set: { _ in model.awake.toggle() })
+                ActionTile(symbol: "timer", color: .orange, title: "Focus timer", note: model.timer == nil ? "25 minutes" : "Running") {
+                    model.timer == nil ? model.startTimer(minutes: 25) : model.cancelTimer()
+                } trailing: { Pill(model.timer == nil ? "Start" : "Stop") }
+            }
+        }
+    }
+}
+
+// MARK: Volume and power
+
+struct AlertsPage: View {
+    @Bindable var prefs: Prefs
+    let preview: IslandPreview
+    @State private var scene = PreviewScene.volume
+    @State private var isTrusted = MediaKeyTap.isTrusted
+
+    var body: some View {
+        PageLayout(page: .alerts, stage: Stage(preview: preview, prefs: prefs, scene: $scene,
+                                               choices: [("Volume", .volume), ("Power", .battery), ("Audio output", .output)])) {
+            Tiles {
+                ToggleTile(symbol: "speaker.wave.2.fill", color: SettingsPage.alerts.color, title: "Volume", isOn: $prefs.volumeHUD)
+                    .onHover { if $0 { scene = .volume } }
+                ToggleTile(symbol: "battery.75percent", color: .green, title: "Battery and power", isOn: $prefs.powerNotices)
+                    .onHover { if $0 { scene = .battery } }
+                ToggleTile(symbol: "headphones", color: .gray, title: "Audio output", note: "When it changes", isOn: $prefs.deviceNotices)
+                    .onHover { if $0 { scene = .output } }
+                ToggleTile(symbol: "rectangle.on.rectangle.slash.fill", color: .indigo, title: "Hide the macOS overlay", note: "Volume and brightness", isOn: $prefs.replaceSystemHUD)
+                    .onHover { if $0 { scene = .volume } }
+                    .disabled(!prefs.volumeHUD)
+                    .opacity(prefs.volumeHUD ? 1 : 0.4)
+            }
+            if prefs.volumeHUD, prefs.replaceSystemHUD, !isTrusted {
+                Hint(text: "Handling those keys needs the Accessibility permission.", button: "Allow…") {
+                    MediaKeyTap.requestTrust()
+                    openPrivacy("Privacy_Accessibility")
+                }
+            }
+        }
+        .task(id: prefs.replaceSystemHUD) {
+            while !Task.isCancelled, prefs.replaceSystemHUD, !isTrusted {
+                try? await Task.sleep(for: .seconds(1))
+                isTrusted = MediaKeyTap.isTrusted
+            }
+        }
+    }
+}
+
+// MARK: Shortcuts
+
+struct ShortcutsPage: View {
+    let prefs: Prefs
+    let preview: IslandPreview
+    @State private var scene = PreviewScene.closed
+
+    var body: some View {
+        PageLayout(page: .shortcuts, stage: Stage(preview: preview, prefs: prefs, scene: $scene)) {
+            VStack(spacing: 8) {
+                row("macwindow", .gray, "Open or close", ["⌃", "⌥", "N"], .home)
+                row("doc.on.clipboard.fill", SettingsPage.clipboard.color, "Clipboard, ready to search", ["⌃", "⌥", "V"], .clipboard)
+                row("tray.fill", SettingsPage.shelf.color, "Shelf", ["⌃", "⌥", "S"], .shelf)
+                row("hand.draw.fill", .teal, "Open with two fingers on the notch", ["Swipe down"], .home)
+                row("xmark", .red, "Close", ["esc", "Swipe up"], .closed)
+            }
+        }
+    }
+
+    private func row(_ symbol: String, _ color: Color, _ title: String, _ keys: [String], _ target: PreviewScene) -> some View {
+        ShortcutRow(symbol: symbol, color: color, title: title, keys: keys) { scene = target }
+    }
+}
+
+private struct ShortcutRow: View {
+    let symbol: String
+    let color: Color
+    let title: String
+    let keys: [String]
+    let show: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 11) {
+            Badge(symbol: symbol, color: color, size: 26)
+            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.primary)
+            Spacer()
+            KeyCaps(keys: keys)
+        }
+        .padding(.horizontal, 13).frame(height: 50)
+        .modifier(LiftSurface(isLifted: hovering))
+        .onHover { hovering = $0; if $0 { show() } }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: About
+
+struct AboutPage: View {
+    @State private var update = Update.unknown
+
+    private enum Update: Equatable { case unknown, checking, current, failed, available(String) }
+
+    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev" }
+    private static let repository = URL(string: "https://github.com/MrHakan/corbel")!
+
+    var body: some View {
+        VStack(spacing: 22) {
+            VStack(spacing: 6) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 112, height: 112).shadow(color: .black.opacity(0.5), radius: 18, y: 8)
+                Text("Corbel").font(.system(size: 28, weight: .bold)).foregroundStyle(Ink.primary)
+                Text("Version \(Self.version)").font(.system(size: 13)).foregroundStyle(Ink.secondary)
+                updateButton.padding(.top, 8)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 14)
+            VStack(alignment: .leading, spacing: 10) {
+                Tiles {
+                    link("chevron.left.forwardslash.chevron.right", .gray, "Source code", "GitHub, MIT License", Self.repository)
+                    link("ladybug.fill", .red, "Report a problem", "GitHub Issues", Self.repository.appending(path: "issues"))
+                }
+                Text("Made with").font(.system(size: 11, weight: .semibold)).foregroundStyle(Ink.tertiary).padding(.leading, 4).padding(.top, 6)
+                Tiles {
+                    link("music.note", SettingsPage.music.color, "mediaremote-adapter", "Jonas van den Berg, BSD-3-Clause", URL(string: "https://github.com/ungive/mediaremote-adapter")!)
+                    link("arrow.triangle.2.circlepath", .green, "Filee", "Myeonggu Kim, MIT", URL(string: "https://github.com/KnifeLemon/Filee")!)
+                    link("cloud.sun.fill", .blue, "Open-Meteo", "Weather data, CC BY 4.0", URL(string: "https://open-meteo.com")!)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var updateButton: some View {
+        switch update {
+        case .unknown: Button("Check for Updates") { Task { await check() } }.buttonStyle(PillButton(prominent: true))
+        case .checking: ProgressView().controlSize(.small).frame(height: 26)
+        case .current: Label("You're up to date", systemImage: "checkmark.circle.fill").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.green).frame(height: 26)
+        case .failed: Button("Couldn't reach GitHub, try again") { Task { await check() } }.buttonStyle(PillButton())
+        case .available(let version):
+            Button("Get \(version)") { NSWorkspace.shared.open(Self.repository.appending(path: "releases/latest")) }.buttonStyle(PillButton(prominent: true))
+        }
+    }
+
+    private func link(_ symbol: String, _ color: Color, _ title: String, _ note: String, _ url: URL) -> some View {
+        ActionTile(symbol: symbol, color: color, title: title, note: note) { NSWorkspace.shared.open(url) } trailing: {
+            Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Ink.tertiary)
+        }
+    }
+
+    private func check() async {
+        struct Release: Decodable { var tag_name: String }
+        update = .checking
+        let url = URL(string: "https://api.github.com/repos/MrHakan/corbel/releases/latest")!
+        guard let (data, _) = try? await URLSession.shared.data(from: url), let release = try? JSONDecoder().decode(Release.self, from: data) else {
+            update = .failed
+            return
+        }
+        let latest = release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "v"))
+        update = latest.compare(Self.version, options: .numeric) == .orderedDescending ? .available(latest) : .current
+    }
+}

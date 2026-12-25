@@ -78,6 +78,8 @@ final class KeepAwake {
     @ObservationIgnored private var assertion = IOPMAssertionID(0)
     @ObservationIgnored private var end: DispatchWorkItem?
 
+    func toggle() { isOn ? stop() : start() }
+
     func start(minutes: Double? = nil) {
         stop()
         guard IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn),
