@@ -442,6 +442,120 @@ struct AlertsPage: View {
     }
 }
 
+// MARK: Battery
+
+struct BatteryPage: View {
+    let model: AppModel
+    @Bindable var prefs: Prefs
+
+    var body: some View {
+        let battery = model.battery
+        PageLayout(page: .battery, stage: nil) {
+            BatteryStage(model: model)
+            if !battery.chargeLimits.isEmpty {
+                TileLabel(symbol: "battery.75percent", color: SettingsPage.battery.color, title: "Stop charging at", note: "macOS keeps to it, also asleep") {
+                    Segments(label: "Stop charging at", choices: battery.chargeLimits.map { ($0, "\($0)%") }, selection: battery.chargeLimit) { battery.setChargeLimit($0) }
+                }
+                .modifier(LiftSurface(isLifted: false))
+            }
+            ToggleTile(symbol: "thermometer.high", color: .orange, title: "Don't charge while hot", note: "Waits until the battery has cooled down", isOn: $prefs.heatPause)
+            TileLabel(symbol: "flame.fill", color: .red, title: "Hot means", note: "Goes on \(margin)° below") {
+                Segments(label: "Hot means", choices: [33, 35, 38].map { ($0, model.degrees(Double($0))) }, selection: prefs.heatLimit) { prefs.heatLimit = $0 }
+            }
+            .modifier(LiftSurface(isLifted: false))
+            .disabled(!prefs.heatPause)
+            .opacity(prefs.heatPause ? 1 : 0.4)
+            if battery.isIgnored { Hint(text: "Corbel asked macOS to pause charging, but it is still charging.") }
+        }
+        .task { await battery.loadDetails() }
+        .task {
+            while !Task.isCancelled {
+                battery.readTemperature()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    private var margin: Int { Int((prefs.fahrenheit ? HeatGuard.margin * 9 / 5 : HeatGuard.margin).rounded()) }
+}
+
+/// The battery as it is right now, with the line it charges to.
+private struct BatteryStage: View {
+    let model: AppModel
+
+    var body: some View {
+        let battery = model.battery
+        ZStack {
+            Wallpaper()
+            HStack(spacing: 34) {
+                VStack(spacing: 12) {
+                    cell
+                    Label(status.text, systemImage: status.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).frame(height: 26).background(.black.opacity(0.42), in: .capsule)
+                }
+                VStack(alignment: .leading, spacing: 13) {
+                    stat(battery.health.map { "\($0)%" }, "Health")
+                    stat(battery.cycles.map(String.init), "Charge cycles")
+                    stat(battery.temperature.map(model.degrees), "Temperature")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity).frame(height: Stage.height)
+        .clipShape(.rect(cornerRadius: 20, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.10)) }
+    }
+
+    private static let size = CGSize(width: 284, height: 122)
+
+    private var cell: some View {
+        let percent = model.power.state?.percent ?? 0
+        let inner = Self.size.width - 16
+        return HStack(spacing: 5) {
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.black.opacity(0.62))
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(LinearGradient(colors: [color.mix(.white, 0.18), color], startPoint: .top, endPoint: .bottom))
+                    .frame(width: max(40, inner * CGFloat(percent) / 100)).padding(8)
+                if let limit = model.battery.chargeLimit, limit < 100 {
+                    Capsule().fill(.white.opacity(0.85)).frame(width: 2.5, height: Self.size.height - 40)
+                        .offset(x: 8 + inner * CGFloat(limit) / 100 - 1)
+                }
+                Text("\(percent)%").font(.system(size: 42, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+                    .padding(.leading, 26)
+            }
+            .frame(width: Self.size.width, height: Self.size.height)
+            Capsule().fill(.black.opacity(0.62)).frame(width: 7, height: 42)
+        }
+        .animation(.easeOut(duration: 0.25), value: model.battery.chargeLimit)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Battery \(percent)%")
+    }
+
+    private var color: Color {
+        if model.battery.isPaused { return Color(red: 0.93, green: 0.55, blue: 0.20) }
+        return (model.power.state?.percent ?? 100) <= 20 ? Color(red: 0.88, green: 0.28, blue: 0.26) : SettingsPage.battery.color
+    }
+
+    private var status: (text: String, symbol: String) {
+        guard let power = model.power.state else { return ("No battery", "powerplug.fill") }
+        if model.battery.isPaused { return ("Too hot, charging waits", "thermometer.high") }
+        if power.isCharging { return ("Charging", "bolt.fill") }
+        if power.isPluggedIn { return (power.percent >= model.battery.chargeLimit ?? 100 ? "Charged to your limit" : "Plugged in, not charging", "powerplug.fill") }
+        return ("On battery", "battery.75percent")
+    }
+
+    private func stat(_ value: String?, _ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value ?? "–").font(.system(size: 25, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(.white)
+            Text(title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+        }
+        .shadow(color: .black.opacity(0.3), radius: 4, y: 1)
+        .frame(width: 104, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: Shortcuts
 
 struct ShortcutsPage: View {

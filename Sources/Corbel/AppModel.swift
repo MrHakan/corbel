@@ -83,6 +83,7 @@ final class AppModel {
     let calendar = CalendarService()
     let weather = WeatherService()
     let power = PowerService()
+    let battery = BatteryCare()
     let awake = KeepAwake()
     @ObservationIgnored let audio = AudioService()
     @ObservationIgnored let keys = MediaKeyTap()
@@ -126,6 +127,7 @@ final class AppModel {
         prefs.calendar ? calendar.start() : calendar.stop()
         prefs.weather ? weather.start(place: prefs.place, fahrenheit: prefs.fahrenheit) : weather.stop()
         if prefs.replaceSystemHUD { keys.start() } else { keys.stop() }
+        prefs.heatPause ? battery.start(limit: Double(prefs.heatLimit)) : battery.stop()
         scheduleEyeBreak()
     }
 
@@ -146,6 +148,15 @@ final class AppModel {
         power.onChange = { [weak self] change in
             guard let self, prefs.powerNotices else { return }
             show(.notice(change))
+        }
+        power.onState = { [weak self] state in self?.battery.powerChanged(state) }
+        battery.onPause = { [weak self] temperature in
+            guard let self else { return }
+            show(.notice(Notice(symbol: "thermometer.high", tint: .orange, title: "Charging paused", detail: "Battery \(degrees(temperature))")), for: 5)
+        }
+        battery.onHot = { [weak self] temperature in
+            guard let self else { return }
+            show(.notice(Notice(symbol: "thermometer.high", tint: .red, title: "Battery is hot", detail: degrees(temperature))), for: 6)
         }
         power.start()
         keys.onVolume = { [weak self] step in self?.audio.changeVolume(by: step) ?? false }
@@ -173,7 +184,10 @@ final class AppModel {
         shelf.converter.stop()
         keys.stop()
         awake.stop()
+        battery.stop()
     }
+
+    func degrees(_ celsius: Double) -> String { "\(Int((prefs.fahrenheit ? celsius * 9 / 5 + 32 : celsius).rounded()))°" }
 
     // MARK: Peeks
 

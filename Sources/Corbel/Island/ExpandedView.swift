@@ -55,7 +55,8 @@ struct ExpandedView: View {
                         .help("\(weather.summary) in \(model.weather.place?.name ?? "")")
                 }
                 if let power = model.power.state {
-                    Label("\(power.percent)%", systemImage: PowerService.symbol(power))
+                    Label("\(power.percent)%", systemImage: model.battery.isPaused ? "thermometer.high" : PowerService.symbol(power))
+                        .help(model.battery.isPaused ? "Charging waits until the battery is cooler" : "")
                 }
                 Button { presenter.close(); model.openSettings() } label: {
                     Image(systemName: "gearshape.fill").font(.system(size: 12, weight: .semibold))

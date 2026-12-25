@@ -16,6 +16,7 @@ enum Demo {
         model.media.preview(song: NowPlaying(title: "Slow Light", artist: "Northern Rooms", album: "Interiors", isPlaying: true,
                                              duration: 254, elapsed: 97), artwork: NSImage(data: png) ?? NSImage(), tint: tint)
         model.power.preview(.init(percent: 82, isPluggedIn: false, isCharging: false))
+        model.battery.preview(temperature: 31, health: 99, cycles: 42, chargeLimit: 80)
         model.weather.preview(weather, place: place)
         model.calendar.preview([event])
         for (name, data) in [("Quarterly report.pdf", pdf), ("Cover.png", png), ("Notes.txt", Data("Ship it".utf8)), ("Budget.csv", Data("a,b".utf8))] {

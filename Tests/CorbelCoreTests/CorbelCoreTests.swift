@@ -252,3 +252,35 @@ private func line(_ json: String) -> Data { Data(json.utf8) }
         #expect(NotchMetrics(width: 186, height: 32, hasNotch: false).wayOut(from: CGPoint(x: 756, y: 981), screen: screen) == nil)
     }
 }
+
+@Suite struct BatteryTests {
+    private func step(_ guardian: inout HeatGuard, _ temperature: Double?, percent: Int = 60, pluggedIn: Bool = true, charging: Bool = true) -> Bool {
+        guardian.update(temperature: temperature, limit: 35, percent: percent, isPluggedIn: pluggedIn, isCharging: charging)
+        return guardian.isPaused
+    }
+
+    @Test func chargingWaitsUntilTheBatteryIsCool() {
+        var guardian = HeatGuard()
+        let steps = [(34.9, true), (35.0, true), (33.0, false), (32.1, false), (32.0, false), (34.0, true)].map { step(&guardian, $0.0, charging: $0.1) }
+        #expect(steps == [false, true, true, true, false, false])
+    }
+
+    @Test func nothingIsHeldBackWithoutAReason() {
+        var guardian = HeatGuard()
+        // Hot, but at the charge limit: there is nothing to pause.
+        let atLimit = step(&guardian, 40, charging: false)
+        let empty = step(&guardian, 40, percent: 19)
+        #expect(!atLimit && !empty)
+        let hot = step(&guardian, 40), blind = step(&guardian, nil)
+        #expect(hot && !blind)
+        let again = step(&guardian, 40), unplugged = step(&guardian, 40, pluggedIn: false)
+        #expect(again && !unplugged)
+    }
+
+    @Test(arguments: ["99%", "%99", "99 %"]) func readsHealthInAnyRegion(_ text: String) {
+        let report = BatteryReport.parse(line(#"{"SPPowerDataType":[{"_name":"x"},{"sppower_battery_health_info":{"sppower_battery_cycle_count":29,"sppower_battery_health_maximum_capacity":"\#(text)"}}]}"#))
+        #expect(report.health == 99 && report.cycles == 29)
+        let nothing = BatteryReport.parse(line("{}"))
+        #expect(nothing.health == nil && nothing.cycles == nil)
+    }
+}

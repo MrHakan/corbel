@@ -2,13 +2,14 @@ import CorbelCore
 import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general, look, music, shelf, clipboard, today, tools, alerts, shortcuts, about
+    case general, look, music, shelf, clipboard, today, tools, alerts, battery, shortcuts, about
     var id: String { rawValue }
 
     static let groups: [(title: String, pages: [SettingsPage])] = [
         ("", [.general, .look]),
         ("In the island", [.music, .shelf, .clipboard, .today, .tools]),
         ("Beside the camera", [.alerts]),
+        ("Your Mac", [.battery]),
         ("Help", [.shortcuts, .about]),
     ]
 
@@ -30,6 +31,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .today: "Your next event and the weather"
         case .tools: "Focus timer, keep awake, eye breaks"
         case .alerts: "Short notes beside the camera"
+        case .battery: "Charge less, keep it cool, and it lasts longer"
         case .shortcuts: "Point at one to see what it opens"
         case .about: ""
         }
@@ -45,6 +47,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .today: "calendar"
         case .tools: "timer"
         case .alerts: "speaker.wave.2.fill"
+        case .battery: "battery.100percent.bolt"
         case .shortcuts: "command"
         case .about: "info"
         }
@@ -60,6 +63,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .today: Color(red: 0.90, green: 0.32, blue: 0.28)
         case .tools: Color(red: 0.60, green: 0.36, blue: 0.85)
         case .alerts: Color(red: 0.12, green: 0.62, blue: 0.62)
+        case .battery: Color(red: 0.22, green: 0.66, blue: 0.36)
         case .shortcuts: Color(red: 0.36, green: 0.38, blue: 0.43)
         case .about: Color(red: 0.36, green: 0.38, blue: 0.43)
         }
@@ -110,6 +114,7 @@ struct SettingsView: View {
         case .today: TodayPage(model: model, prefs: prefs, preview: preview)
         case .tools: ToolsPage(model: model, prefs: prefs, preview: preview)
         case .alerts: AlertsPage(prefs: prefs, preview: preview)
+        case .battery: BatteryPage(model: model, prefs: prefs)
         case .shortcuts: ShortcutsPage(prefs: prefs, preview: preview)
         case .about: AboutPage()
         }

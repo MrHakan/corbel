@@ -97,6 +97,39 @@ struct ActionTile<Trailing: View>: View {
     }
 }
 
+/// A few values to pick from, at the end of a tile.
+struct Segments<Value: Hashable>: View {
+    let label: String
+    let choices: [(value: Value, title: String)]
+    let selection: Value?
+    let select: (Value) -> Void
+    @State private var hovered: Value?
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(choices, id: \.value) { choice in
+                let isOn = choice.value == selection
+                Button { select(choice.value) } label: {
+                    Text(choice.title).font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(isOn ? .black : hovered == choice.value ? Ink.primary : Ink.secondary)
+                        .frame(minWidth: 52, minHeight: 30)
+                        .background(isOn ? accent : hovered == choice.value ? Ink.fillHover : .clear, in: .capsule)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .onHover { hovered = $0 ? choice.value : hovered == choice.value ? nil : hovered }
+                .accessibilityLabel("\(label) \(choice.title)")
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(.black.opacity(0.32), in: .capsule)
+        .animation(.easeOut(duration: 0.14), value: selection)
+        .animation(.easeOut(duration: 0.12), value: hovered)
+    }
+}
+
 /// Two tiles side by side.
 struct Tiles<Content: View>: View {
     @ViewBuilder var content: Content

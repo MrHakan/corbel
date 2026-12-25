@@ -22,6 +22,9 @@ enum Snapshots {
         shot("music", short) { _, _ in }
         shot("timer", short) { model, _ in model.startTimer(minutes: 25) }
         shot("volume", short) { model, _ in model.show(.level(Level(kind: .volume, value: 0.62))) }
+        shot("hot", short) { model, _ in
+            model.show(.notice(Notice(symbol: "thermometer.high", tint: .orange, title: "Charging paused", detail: "Battery 36°")))
+        }
         shot("notice", short) { model, _ in
             model.show(.notice(Notice(symbol: "calendar", tint: Color(red: 0.45, green: 0.70, blue: 1), title: "Design review", detail: "in 5 min",
                                       link: URL(string: "https://meet.google.com/abc"))))

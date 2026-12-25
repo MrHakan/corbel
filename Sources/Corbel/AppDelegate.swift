@@ -70,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         withObservationTracking {
             _ = (prefs.music, prefs.clipboard, prefs.calendar, prefs.weather, prefs.place, prefs.fahrenheit)
             _ = (prefs.replaceSystemHUD, prefs.eyeBreaks, prefs.allDisplays, prefs.menuBarIcon)
+            _ = (prefs.heatPause, prefs.heatLimit)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }

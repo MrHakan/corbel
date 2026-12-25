@@ -12,7 +12,8 @@ final class PowerService {
         var isCharging: Bool
     }
 
-    private(set) var state: State?
+    private(set) var state: State? { didSet { if state != oldValue { onState(state) } } }
+    @ObservationIgnored var onState: (State?) -> Void = { _ in }
     @ObservationIgnored var onChange: (Notice) -> Void = { _ in }
     @ObservationIgnored private var source: CFRunLoopSource?
 

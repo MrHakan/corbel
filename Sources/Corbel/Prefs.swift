@@ -39,6 +39,9 @@ final class Prefs {
     var replaceSystemHUD: Bool { didSet { store.set(replaceSystemHUD, forKey: "replaceSystemHUD") } }
     var powerNotices: Bool { didSet { store.set(powerNotices, forKey: "powerNotices") } }
     var deviceNotices: Bool { didSet { store.set(deviceNotices, forKey: "deviceNotices") } }
+    var heatPause: Bool { didSet { store.set(heatPause, forKey: "heatPause") } }
+    /// °C
+    var heatLimit: Int { didSet { store.set(heatLimit, forKey: "heatLimit") } }
     var calendar: Bool { didSet { store.set(calendar, forKey: "calendar") } }
     var weather: Bool { didSet { store.set(weather, forKey: "weather") } }
     var fahrenheit: Bool { didSet { store.set(fahrenheit, forKey: "fahrenheit") } }
@@ -66,6 +69,8 @@ final class Prefs {
         replaceSystemHUD = flag("replaceSystemHUD", false)
         powerNotices = flag("powerNotices", true)
         deviceNotices = flag("deviceNotices", true)
+        heatPause = flag("heatPause", false)
+        heatLimit = store.object(forKey: "heatLimit") as? Int ?? 35
         calendar = flag("calendar", false)
         weather = flag("weather", false)
         fahrenheit = flag("fahrenheit", Locale.current.measurementSystem == .us)

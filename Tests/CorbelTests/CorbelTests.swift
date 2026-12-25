@@ -495,6 +495,53 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
     }
 }
 
+/// Reads this Mac's battery and moves its charge limit for a moment: CORBEL_LIVE_BATTERY=1 swift test --filter BatteryLive
+@MainActor @Suite struct BatteryLiveTests {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CORBEL_LIVE_BATTERY"] != nil)) func realBattery() async throws {
+        let care = BatteryCare()
+        care.readTemperature()
+        await care.loadDetails()
+        let temperature = try #require(care.temperature), health = try #require(care.health), limit = try #require(care.chargeLimit)
+        print("battery \(temperature)° health \(health)% cycles \(care.cycles ?? -1) limit \(limit) of \(care.chargeLimits)")
+        #expect((5..<70).contains(temperature))
+        let other = try #require(care.chargeLimits.first { $0 != limit })
+        for target in [other, limit] {
+            care.setChargeLimit(target)
+            try await Task.sleep(for: .seconds(2))
+            await care.loadDetails()
+            #expect(care.chargeLimit == target)
+        }
+    }
+
+    /// Any battery is hotter than 5°, so this pauses at once. It claims to be charging; the assertion it makes is real.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CORBEL_LIVE_BATTERY"] != nil)) func realPause() throws {
+        let care = BatteryCare()
+        var told = 0
+        care.onPause = { _ in told += 1 }
+        let charging = PowerService.State(percent: 60, isPluggedIn: true, isCharging: true)
+        care.powerChanged(charging)
+        #expect(!care.isPaused, "off by default")
+        care.start(limit: 5)
+        care.powerChanged(.init(percent: 60, isPluggedIn: true, isCharging: false))
+        #expect(try care.isPaused && told == 1 && assertions().contains("Corbel: battery is hot"))
+        care.powerChanged(.init(percent: 60, isPluggedIn: false, isCharging: false))
+        #expect(try !care.isPaused && !assertions().contains("Corbel: battery is hot"))
+        care.powerChanged(charging)
+        #expect(care.isPaused)
+        care.stop()
+        #expect(try !care.isPaused && !assertions().contains("Corbel: battery is hot"))
+    }
+
+    private func assertions() throws -> String {
+        let process = Process(), output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+        process.arguments = ["-g", "assertions"]
+        process.standardOutput = output
+        try process.run()
+        return String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    }
+}
+
 @MainActor private final class PointerLog: IslandHostDelegate {
     var log: [String] = []
     func pointerEntered() { log.append("in") }
