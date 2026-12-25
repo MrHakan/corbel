@@ -19,6 +19,7 @@ final class IslandController: IslandHostDelegate {
     private var isMenuOpen = false
     private var menuObservers: [NSObjectProtocol] = []
     private var isGone = false
+    private var lastExit = Date.distantPast
     private(set) var openedByDrag = false
 
     init(screen: NSScreen, model: AppModel) {
@@ -95,9 +96,7 @@ final class IslandController: IslandHostDelegate {
 
     private func place(_ frame: CGRect, _ layout: IslandLayout) {
         if panel.frame != frame { panel.setFrame(frame, display: true) }
-        // Includes the strip above a floating island, so the pointer can rest at the very top of the screen.
-        host.islandRect = CGRect(x: (frame.width - layout.size.width) / 2, y: frame.height - layout.offset - layout.size.height,
-                                 width: layout.size.width, height: layout.size.height + layout.offset)
+        host.islandSize = CGSize(width: layout.size.width, height: layout.size.height + layout.offset)
     }
 
     /// The island in screen coordinates.
@@ -183,7 +182,8 @@ final class IslandController: IslandHostDelegate {
         if presenter.phase != .notice { prepare() }
         presenter.isHovering = true
         guard !presenter.isExpanded else { return }
-        presenter.tap()
+        // Brushing along the edge is one visit, not a buzz.
+        if Date().timeIntervalSince(lastExit) > 0.6 { presenter.tap() }
         // Notices have buttons of their own; opening would pull them away from under the pointer.
         guard model.prefs.openGesture == .hover, presenter.phase != .notice else { return }
         after(0.14) { [weak self] in
@@ -193,6 +193,7 @@ final class IslandController: IslandHostDelegate {
     }
 
     func pointerExited() {
+        lastExit = Date()
         presenter.isHovering = false
         guard presenter.isExpanded else { pending?.cancel(); return retire() }
         after(0.35) { [weak self] in self?.closeIfAway() }

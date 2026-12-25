@@ -47,8 +47,13 @@ final class IslandHostView: NSView {
     static let canvas = CGSize(width: 760, height: 320)
 
     weak var delegate: IslandHostDelegate?
-    /// Where the island is, in this view's coordinates (origin bottom left).
-    var islandRect = CGRect.zero { didSet { if islandRect != oldValue { updateTrackingAreas() } } }
+    /// The island with the strip above a floating one, so the pointer can rest at the very top of the screen.
+    var islandSize = CGSize.zero { didSet { if islandSize != oldValue { updateTrackingAreas() } } }
+    /// Where that is in this view (origin bottom left). Derived, because the window changes its size first: a stored
+    /// rectangle would be off for a moment, and the pointer would seem to leave and come back.
+    var islandRect: CGRect {
+        CGRect(x: (bounds.width - islandSize.width) / 2, y: bounds.height - islandSize.height, width: islandSize.width, height: islandSize.height)
+    }
 
     private let hosting: NSView
     private var tracking: NSTrackingArea?
@@ -83,22 +88,30 @@ final class IslandHostView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: islandRect, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways], owner: self)
-        addTrackingArea(area)
-        tracking = area
-        // The island can grow or shrink under a pointer that doesn't move.
-        if let window {
-            let inside = islandRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
-            if inside != isInside { setInside(inside) }
+        if tracking?.rect != islandRect {
+            if let tracking { removeTrackingArea(tracking) }
+            let area = NSTrackingArea(rect: islandRect, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways], owner: self)
+            addTrackingArea(area)
+            tracking = area
         }
+        // The island can grow or shrink under a pointer that doesn't move.
+        if let window { setInside(islandRect.touches(convert(window.mouseLocationOutsideOfEventStream, from: nil))) }
     }
 
-    override func mouseEntered(with event: NSEvent) { setInside(true) }
+    // AppKit also reports pointers resting a little below the island. Believing it would open the island, find the pointer
+    // outside, close it and hear the same again, for as long as the pointer rests there. So the position decides.
+    override func mouseEntered(with event: NSEvent) { if isOver(event) { setInside(true) } }
     override func mouseExited(with event: NSEvent) { setInside(false) }
-    override func mouseMoved(with event: NSEvent) { delegate?.pointerMoved() }
+    override func mouseMoved(with event: NSEvent) {
+        if isOver(event) { setInside(true) }
+        delegate?.pointerMoved()
+    }
 
+    private func isOver(_ event: NSEvent) -> Bool { islandRect.touches(convert(event.locationInWindow, from: nil)) }
+
+    /// The same pointer is reported again for every new tracking area, so while the island grows it "enters" several times.
     private func setInside(_ inside: Bool) {
+        guard inside != isInside else { return }
         isInside = inside
         inside ? delegate?.pointerEntered() : delegate?.pointerExited()
     }
@@ -135,4 +148,9 @@ final class IslandHostView: NSView {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         delegate?.dropped(sender, at: position(of: sender)) ?? false
     }
+}
+
+private extension CGRect {
+    /// Like `contains`, but the topmost line counts as well: that is where a pointer pushed against the screen edge rests.
+    func touches(_ point: CGPoint) -> Bool { contains(CGPoint(x: point.x, y: min(point.y, maxY - 0.5))) }
 }

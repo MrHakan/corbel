@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.4
+
+- The trackpad taps once when the pointer reaches the notch. With the pointer resting just below it, the island could open
+  and close by itself and tap again and again.
+
 ## 1.2.3
 
 - The pointer no longer jitters when you push it against the camera with the island open; it stays on one line.

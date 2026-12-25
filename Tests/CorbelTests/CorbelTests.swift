@@ -451,6 +451,31 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         #expect(clipboard.history.clips.first?.content == .text("second"))
     }
 
+    /// A new tracking area reports a pointer that is already there once more. Every report used to tap the trackpad.
+    @Test func thePointerEntersOnceUntilItLeaves() throws {
+        let delegate = PointerLog(), host = IslandHostView(content: Color.clear)
+        host.delegate = delegate
+        host.setFrameSize(CGSize(width: 300, height: 60))
+        host.islandSize = CGSize(width: 200, height: 40)
+        #expect(host.islandRect == CGRect(x: 50, y: 20, width: 200, height: 40))
+        // The window grows before the island does; the island has to stay at its top center.
+        host.setFrameSize(CGSize(width: 700, height: 250))
+        #expect(host.islandRect == CGRect(x: 250, y: 210, width: 200, height: 40))
+        let event = { (type: NSEvent.EventType, y: CGFloat) in
+            try #require(NSEvent.enterExitEvent(with: type, location: CGPoint(x: 300, y: y), modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+        }
+        // Two points below the island: AppKit says it entered, but it didn't.
+        host.mouseEntered(with: try event(.mouseEntered, 208))
+        #expect(delegate.log.isEmpty)
+        for _ in 0..<3 { host.mouseEntered(with: try event(.mouseEntered, 230)) }
+        #expect(delegate.log == ["in"])
+        for _ in 0..<2 { host.mouseExited(with: try event(.mouseExited, 100)) }
+        // Pushed against the edge of the screen.
+        host.mouseEntered(with: try event(.mouseEntered, 250))
+        #expect(delegate.log == ["in", "out", "in"])
+    }
+
     /// Straight to the window: waiting on the app's event queue in here ends the whole test process, with exit code 0.
     private func click(_ view: some View, at point: CGPoint, size: CGSize = CGSize(width: 224, height: 60)) throws {
         let window = IslandPanel()
@@ -468,4 +493,16 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
     }
+}
+
+@MainActor private final class PointerLog: IslandHostDelegate {
+    var log: [String] = []
+    func pointerEntered() { log.append("in") }
+    func pointerExited() { log.append("out") }
+    func pointerMoved() {}
+    func swiped(down: Bool) {}
+    func dragEntered(_ board: NSPasteboard) {}
+    func dragMoved(to point: CGPoint) {}
+    func dragEnded() {}
+    func dropped(_ info: NSDraggingInfo, at point: CGPoint) -> Bool { false }
 }
