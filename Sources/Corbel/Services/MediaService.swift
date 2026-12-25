@@ -32,6 +32,8 @@ final class MediaService {
     func start() {
         guard process == nil else { return }
         guard let helper = Self.helper else { isAvailable = false; return }
+        // After a crash the old helper has no parent any more and would wait for the next song forever.
+        if let sweep = try? Process.run(URL(fileURLWithPath: "/usr/bin/pkill"), arguments: ["-P", "1", "-f", helper.framework]) { sweep.waitUntilExit() }
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
         task.arguments = [helper.script, helper.framework, "stream", "--micros", "--debounce=80"]

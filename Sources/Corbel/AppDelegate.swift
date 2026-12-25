@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var hotKeys: HotKeys?
     private var statusItem: NSStatusItem?
     private var settings: NSWindow?
+    private var termination: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.openSettings = { [weak self] in self?.showSettings() }
@@ -24,6 +25,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         keys.register(kVK_ANSI_V) { [weak self] in self?.islands.current?.toggle(.clipboard) }
         keys.register(kVK_ANSI_S) { [weak self] in self?.islands.current?.toggle(.shelf) }
         hotKeys = keys
+
+        // `kill` would otherwise skip applicationWillTerminate and leave the music helper running.
+        // An empty handler instead of SIG_IGN, because child processes inherit ignored signals.
+        signal(SIGTERM) { _ in }
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { NSApp.terminate(nil) }
+        source.resume()
+        termination = source
 
         NotificationCenter.default.addObserver(forName: .openIsland, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.islands.current?.expand() }

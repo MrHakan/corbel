@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- The music helper no longer stays behind when Corbel is killed or crashes.
+
 ## 1.0.0
 
 First release.
