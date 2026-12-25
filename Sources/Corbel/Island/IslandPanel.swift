@@ -34,9 +34,10 @@ protocol IslandHostDelegate: AnyObject {
     func pointerEntered()
     func pointerExited()
     func swiped(down: Bool)
-    func dragMoved(airDrop: Bool)
+    func dragEntered(_ board: NSPasteboard)
+    func dragMoved(to point: CGPoint)
     func dragEnded()
-    func dropped(_ info: NSDraggingInfo, onAirDrop: Bool) -> Bool
+    func dropped(_ info: NSDraggingInfo, at point: CGPoint) -> Bool
 }
 
 /// Holds the SwiftUI island at a constant size, so resizing the window never moves or re-lays out the content.
@@ -47,8 +48,6 @@ final class IslandHostView: NSView {
     weak var delegate: IslandHostDelegate?
     /// Where the island is, in this view's coordinates (origin bottom left).
     var islandRect = CGRect.zero { didSet { if islandRect != oldValue { updateTrackingAreas() } } }
-    /// AirDrop target inside the island, measured by SwiftUI from the top left of the canvas.
-    var airDropFrame: () -> CGRect = { .zero }
 
     private let hosting: NSView
     private var tracking: NSTrackingArea?
@@ -110,18 +109,21 @@ final class IslandHostView: NSView {
 
     // MARK: Drops
 
-    private func isOnAirDrop(_ info: NSDraggingInfo) -> Bool {
+    /// In the coordinates SwiftUI measures the drop zones in: from the top left of the canvas.
+    private func position(of info: NSDraggingInfo) -> CGPoint {
         let point = hosting.convert(info.draggingLocation, from: nil)
-        let fromTop = CGPoint(x: point.x, y: hosting.isFlipped ? point.y : hosting.bounds.height - point.y)
-        return airDropFrame().contains(fromTop)
+        return CGPoint(x: point.x, y: hosting.isFlipped ? point.y : hosting.bounds.height - point.y)
     }
 
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if !(sender.draggingSource is ShelfDragSource) { delegate?.dragEntered(sender.draggingPasteboard) }
+        return draggingUpdated(sender)
+    }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         // Files dragged off the shelf and back again are already here.
         guard !(sender.draggingSource is ShelfDragSource) else { return [] }
-        delegate?.dragMoved(airDrop: isOnAirDrop(sender))
+        delegate?.dragMoved(to: position(of: sender))
         return .copy
     }
 
@@ -129,6 +131,6 @@ final class IslandHostView: NSView {
     override func draggingEnded(_ sender: NSDraggingInfo) { delegate?.dragEnded() }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        delegate?.dropped(sender, onAirDrop: isOnAirDrop(sender)) ?? false
+        delegate?.dropped(sender, at: position(of: sender)) ?? false
     }
 }

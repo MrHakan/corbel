@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Convert files: drag them to the island and drop them on a format, or use Convert on the shelf. The result is saved next to
+  the original, which stays as it is. Conversion is done on your Mac by [Filee](https://github.com/KnifeLemon/Filee), which
+  Corbel uses if it is installed and otherwise downloads when you ask for it.
+
 ## 1.0.1
 
 - The music helper no longer stays behind when Corbel is killed or crashes.

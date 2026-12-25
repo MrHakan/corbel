@@ -91,6 +91,7 @@ private struct FeaturesPage: View {
                 Toggle("Shelf", isOn: $prefs.shelf)
                 Toggle("Clipboard history", isOn: $prefs.clipboard)
             }
+            ConversionSection(converter: model.shelf.converter)
             Section {
                 Toggle("Volume level", isOn: $prefs.volumeHUD)
                 Toggle("Replace the macOS volume and brightness overlay", isOn: $prefs.replaceSystemHUD)
@@ -128,6 +129,36 @@ private struct FeaturesPage: View {
             }
         }
     }
+}
+
+private struct ConversionSection: View {
+    let converter: ConvertService
+
+    var body: some View {
+        Section {
+            LabeledContent("Filee") {
+                switch converter.engine {
+                case .missing: Button("Get Filee") { get() }
+                case .installing(let fraction):
+                    if let fraction { ProgressView(value: fraction).frame(width: 140) } else { ProgressView().controlSize(.small) }
+                case .ready:
+                    if converter.ownsEngine {
+                        Button("Remove") { converter.uninstall() }
+                    } else {
+                        Text("Uses the installed app").foregroundStyle(.secondary)
+                    }
+                case .failed(let reason):
+                    HStack { Text(reason).foregroundStyle(.secondary); Button("Try Again") { get() } }
+                }
+            }
+        } header: { Text("File conversion") } footer: {
+            Text("Drag a file to the island and drop it on a format. [Filee](https://github.com/KnifeLemon/Filee) by KnifeLemon does the converting, on your Mac; it is free and \(ConvertService.downloadSize) to download. Video and audio also need ffmpeg, for example from Homebrew.")
+                .foregroundStyle(.secondary)
+        }
+        .onAppear { converter.find() }
+    }
+
+    private func get() { Task { await converter.install() } }
 }
 
 private struct PlacePicker: View {
@@ -221,7 +252,7 @@ private struct AboutPage: View {
                 }
                 Link("Source code on GitHub", destination: URL(string: "https://github.com/MrHakan/corbel")!)
             } footer: {
-                Text("MIT License. Now Playing uses [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) by Jonas van den Berg (BSD-3-Clause).")
+                Text("MIT License. Now Playing uses [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) by Jonas van den Berg (BSD-3-Clause), conversion [Filee](https://github.com/KnifeLemon/Filee) by Myeonggu Kim (MIT).")
                     .foregroundStyle(.secondary)
             }
         }

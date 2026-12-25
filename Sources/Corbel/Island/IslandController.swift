@@ -1,6 +1,7 @@
 import AppKit
 import CorbelCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Owns the panel on one display: sizes it to the island, opens and closes it, takes drops.
 @MainActor
@@ -25,7 +26,6 @@ final class IslandController: IslandHostDelegate {
         presenter = IslandPresenter(model: model, metrics: Self.metrics(of: screen))
         host = IslandHostView(content: IslandView(model: model, presenter: presenter))
         host.delegate = self
-        host.airDropFrame = { [weak presenter] in presenter?.airDropFrame ?? .zero }
         panel.contentView = host
         presenter.close = { [weak self] in self?.collapse() }
         watchMenus()
@@ -132,7 +132,7 @@ final class IslandController: IslandHostDelegate {
         guard presenter.isExpanded else { return }
         presenter.isExpanded = false
         presenter.isDropTargeted = false
-        presenter.isAirDropTargeted = false
+        presenter.dropZone = .shelf
         // Only leaving the screen hands the keyboard back to the app the user was typing in.
         if panel.isKeyWindow { panel.orderOut(nil); panel.orderFrontRegardless() }
     }
@@ -212,6 +212,7 @@ final class IslandController: IslandHostDelegate {
         if zone.contains(point) {
             guard !presenter.isExpanded else { return }
             presenter.tap()
+            dragEntered(NSPasteboard(name: .drag))
             expand(.shelf)
             openedByDrag = true
         } else if openedByDrag, !islandOnScreen.insetBy(dx: -40, dy: -40).contains(point) {
@@ -225,38 +226,61 @@ final class IslandController: IslandHostDelegate {
         after(1.4) { [weak self] in self?.closeIfAway() }
     }
 
-    func dragMoved(airDrop: Bool) {
+    /// Looks up the possible formats early, so they are there when the pointer arrives.
+    func dragEntered(_ board: NSPasteboard) {
+        guard model.prefs.shelf else { return }
+        let extensions = Self.fileExtensions(on: board)
+        presenter.dragExtensions = extensions
+        Task { await model.shelf.converter.learn(extensions) }
+    }
+
+    /// Without duplicates; empty when there is something among them that isn't a file.
+    private static func fileExtensions(on board: NSPasteboard) -> [String] {
+        var found: [String] = []
+        if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            found = urls.map(\.pathExtension)
+        } else if let promises = board.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver] {
+            found = promises.flatMap(\.fileTypes).map { UTType($0)?.preferredFilenameExtension ?? $0 }
+        }
+        return NSOrderedSet(array: found.map { $0.lowercased() }).array as? [String] ?? []
+    }
+
+    func dragMoved(to point: CGPoint) {
         guard model.prefs.shelf else { return }
         pending?.cancel()
         if !presenter.isExpanded { expand(.shelf) }
         presenter.tab = .shelf
         presenter.isDropTargeted = true
-        if airDrop, !presenter.isAirDropTargeted { presenter.tap() }
-        presenter.isAirDropTargeted = airDrop
+        let zone = presenter.zone(at: point)
+        guard zone != presenter.dropZone else { return }
+        if zone != .shelf { presenter.tap() }
+        presenter.dropZone = zone
     }
 
     func dragEnded() {
         presenter.isDropTargeted = false
-        presenter.isAirDropTargeted = false
+        presenter.dropZone = .shelf
         after(1.2) { [weak self] in self?.closeIfAway() }
     }
 
-    func dropped(_ info: NSDraggingInfo, onAirDrop: Bool) -> Bool {
+    func dropped(_ info: NSDraggingInfo, at point: CGPoint) -> Bool {
         guard model.prefs.shelf else { return false }
-        let board = info.draggingPasteboard, shelf = model.shelf
-        let accept: ([URL]) -> Void = { urls in
+        let board = info.draggingPasteboard, shelf = model.shelf, zone = presenter.zone(at: point)
+        let accept: ([URL], Bool) -> Void = { urls, isPromised in
+            if case .format(let target) = zone { return shelf.convert(urls, to: target, ownCopies: isPromised) }
             shelf.add(urls)
-            if onAirDrop { shelf.airDrop(urls) }
+            if zone == .airDrop { shelf.airDrop(urls) }
         }
         if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
-            accept(urls)
+            accept(urls, false)
             return true
         }
         // Photos, Mail and browsers hand over a promise and write the file afterwards.
         if let promises = board.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver], !promises.isEmpty {
+            let folder = if case .format = zone { ConvertService.temporaryFolder() } else { shelf.folder }
             for promise in promises {
-                promise.receivePromisedFiles(atDestination: shelf.folder, options: [:], operationQueue: .main) { url, error in
-                    if error == nil { MainActor.assumeIsolated { accept([url]) } }
+                promise.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: .main) { url, error in
+                    if error == nil { MainActor.assumeIsolated { accept([url], true) } }
                 }
             }
             return true

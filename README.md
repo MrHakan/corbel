@@ -44,6 +44,16 @@ or changed.
 
 <p align="center"><img src="assets/shelf.png" width="760" alt="The shelf with four files, two of them selected"></p>
 
+**Convert.** While you drag a file, the island offers the formats it can become. Drop it on one and the new file is saved
+next to the original. Everything already on the shelf has the same choice under **Convert**. Images, documents, spreadsheets,
+e-books, video, audio, archives and more.
+
+<p align="center"><img src="assets/convert.png" width="760" alt="A dragged photo over the island, with JPG, PNG, WEBP, PDF and other formats to drop it on"></p>
+
+The converting is done on your Mac by [Filee](https://github.com/KnifeLemon/Filee), a separate free program. Corbel uses the
+one you have installed, or gets its own copy (about 140 MB) when you choose **Get Filee** in the settings. Video and audio
+also need ffmpeg: `brew install ffmpeg`.
+
 **Clipboard.** Text, links, colors, images and files you copied, with search and pins. History is kept in memory only and
 is gone when Corbel quits. Copies that password managers mark as secret are skipped.
 
@@ -85,8 +95,8 @@ Corbel has no account, analytics or server. It works without any permission; two
 
 macOS may also ask before Corbel reads the clipboard; allow it for clipboard history.
 
-It goes online in two cases: weather sends the coordinates of the city you picked to [Open-Meteo](https://open-meteo.com),
-and **Check Now** in the settings asks GitHub for the latest version.
+It goes online in three cases: weather sends the coordinates of the city you picked to [Open-Meteo](https://open-meteo.com),
+**Check Now** in the settings asks GitHub for the latest version, and **Get Filee** downloads the converter from GitHub.
 
 ## Build
 
@@ -105,6 +115,7 @@ scripts/build-app.sh       # build/Corbel.app
 
 Since macOS 15.4 apps can't read Now Playing themselves. Corbel uses
 [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) by Jonas van den Berg (BSD-3-Clause) for that.
+Files are converted by [Filee](https://github.com/KnifeLemon/Filee) by Myeonggu Kim (MIT), which runs as its own program.
 [Sapphire](https://github.com/cshariq/Sapphire) and [Droppy](https://getdroppy.app) inspired the idea; Corbel shares no
 code with either.
 

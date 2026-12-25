@@ -36,6 +36,18 @@ enum Snapshots {
             model.shelf.selection = Set(model.shelf.items.prefix(2).map(\.id))
             (presenter.isExpanded, presenter.tab) = (true, .shelf)
         }
+        shot("convert", tall) { model, presenter in
+            (presenter.isExpanded, presenter.tab, presenter.isDropTargeted) = (true, .shelf, true)
+            (presenter.dragExtensions, presenter.dropZone) = (["heic"], .format("jpg"))
+        }
+        shot("converting", tall) { model, presenter in
+            model.shelf.converter.preview(formats: demoFormats, progress: 0.42)
+            (presenter.isExpanded, presenter.tab) = (true, .shelf)
+        }
+        shot("converting-closed", short) { model, _ in model.shelf.converter.preview(formats: demoFormats, progress: 0.42) }
+        shot("converted", short) { model, _ in
+            model.show(.notice(Notice(symbol: "checkmark", title: "Holiday.jpg", detail: "Converted", link: URL(fileURLWithPath: "/tmp/Holiday.jpg"), linkTitle: "Show")))
+        }
         shot("shelf-empty", tall) { model, presenter in
             model.shelf.remove(model.shelf.items)
             (presenter.isExpanded, presenter.tab, presenter.isDropTargeted) = (true, .shelf, true)
@@ -84,6 +96,8 @@ enum Snapshots {
 
     // MARK: Demo data
 
+    private static let demoFormats = ["heic": FileFormat(id: "heic", category: "image", targets: ["png", "jpg", "webp", "tiff", "gif", "ico", "avif", "pdf"])]
+
     private static func demoModel() -> AppModel {
         let store = UserDefaults(suiteName: "corbel.snapshot")!
         store.removePersistentDomain(forName: "corbel.snapshot")
@@ -91,6 +105,7 @@ enum Snapshots {
         try? FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
         let shelf = ShelfStore(root: files, persists: false)
         let model = AppModel(prefs: Prefs(store: store), shelf: shelf)
+        shelf.converter.preview(formats: demoFormats)
         let cover = coverArt(), png = pngData(cover)
         model.media.preview(song: NowPlaying(title: "Slow Light", artist: "Northern Rooms", album: "Interiors", isPlaying: true,
                                              duration: 254, elapsed: 97), artwork: cover, tint: tint(of: png))

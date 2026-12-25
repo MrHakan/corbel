@@ -102,9 +102,9 @@ struct IslandView: View {
     }
 
     private func openByClick() {
-        if case .notice(let notice) = model.peek, let link = notice.link {
+        if case .notice(let notice) = model.peek, notice.link != nil {
             model.dismissPeek()
-            NSWorkspace.shared.open(link)
+            notice.follow()
             return
         }
         model.dismissPeek()

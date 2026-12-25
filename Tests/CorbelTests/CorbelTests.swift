@@ -1,6 +1,7 @@
 import AppKit
 import CorbelCore
 import Foundation
+import SwiftUI
 import Testing
 @testable import Corbel
 
@@ -117,5 +118,198 @@ private func png(_ size: Int, text: String = "") -> Data {
         prefs.place = Place(id: 1, name: "Lisbon", latitude: 38.7, longitude: -9.1)
         #expect(Prefs(store: store).openGesture == .click)
         #expect(Prefs(store: store).place?.name == "Lisbon")
+    }
+}
+
+/// Stands in for Filee: knows two formats, and "converts" by copying.
+private let fakeFilee = """
+#!/bin/bash
+if [ "$1" = formats ]; then
+  case "$2" in
+    heic) echo '{"id":"heic","category":"image","targets":["jpg","png"]}' ;;
+    jpg) echo '{"id":"jpg","category":"image","targets":["png"]}' ;;
+    *) echo '{"error":"unknown format"}'; exit 2 ;;
+  esac
+  exit
+fi
+shift; inputs=(); while [ "$1" != --to ]; do inputs+=("$1"); shift; done
+to="$2"; out="$4"; list=""
+for f in "${inputs[@]}"; do
+  name="$(basename "$f")"; made="$out/${name%.*}.$to"
+  echo "{\\"event\\":\\"progress\\",\\"source\\":\\"$f\\",\\"fraction\\":1}" >&2
+  if grep -q broken "$f"; then list="$list,{\\"source\\":\\"$f\\",\\"state\\":\\"failed\\",\\"outputs\\":[],\\"error\\":\\"no\\"}"
+  else cp "$f" "$made"; list="$list,{\\"source\\":\\"$f\\",\\"state\\":\\"done\\",\\"outputs\\":[\\"$made\\"]}"; fi
+done
+echo "{\\"files\\":[${list:1}]}"
+"""
+
+@MainActor @Suite struct ConvertTests {
+    private func service(in dir: URL) async throws -> ConvertService {
+        let cli = dir.appendingPathComponent("filee-cli")
+        try Data(fakeFilee.utf8).write(to: cli)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cli.path)
+        let service = ConvertService(root: dir, finds: false)
+        service.use(cli)
+        await service.learn(["HEIC", "jpg", "zzz", ""])
+        return service
+    }
+
+    @Test func offersFormatsOnlyWhenEveryFileFits() async throws {
+        let dir = try scratch()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let service = try await service(in: dir)
+        #expect(service.suggestions(for: ["heic"]) == ["jpg", "png"])
+        #expect(service.suggestions(for: ["heic", "jpg"]) == ["png", "jpg"] || service.suggestions(for: ["heic", "jpg"]) == ["jpg", "png"])
+        #expect(service.suggestions(for: ["heic", "zzz"]).isEmpty)
+        #expect(service.suggestions(for: [""]).isEmpty)
+    }
+
+    @Test func resultsGoNextToTheOriginalsAndReplaceNothing() async throws {
+        let dir = try scratch()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let service = try await service(in: dir), files = FileManager.default
+        let one = dir.appendingPathComponent("one"), two = dir.appendingPathComponent("two"), spare = dir.appendingPathComponent("spare")
+        for folder in [one, two] {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(folder.lastPathComponent.utf8).write(to: folder.appendingPathComponent("a b.heic"))
+        }
+        try Data("mine".utf8).write(to: one.appendingPathComponent("a b.jpg"))
+        let sources = [one, two].map { $0.appendingPathComponent("a b.heic") } + [one.appendingPathComponent("a b.jpg")]
+        let results = try await service.convert(sources, to: "jpg", nextToOriginals: true, fallback: spare)
+        #expect(results.count == 2)
+        #expect(try String(contentsOf: one.appendingPathComponent("a b.jpg"), encoding: .utf8) == "mine")
+        #expect(try String(contentsOf: one.appendingPathComponent("a b 2.jpg"), encoding: .utf8) == "one")
+        #expect(try files.contentsOfDirectory(atPath: two.path).count == 2)
+        #expect(sources.allSatisfy { files.fileExists(atPath: $0.path) })
+        #expect(service.progress == nil)
+    }
+
+    @Test func fallsBackToTheShelfFolderWhenTheOriginalsFolderIsReadOnly() async throws {
+        let dir = try scratch(), files = FileManager.default
+        let locked = dir.appendingPathComponent("locked"), spare = dir.appendingPathComponent("spare")
+        defer { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path); try? files.removeItem(at: dir) }
+        let service = try await service(in: dir)
+        try files.createDirectory(at: locked, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: locked.appendingPathComponent("a.heic"))
+        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
+        let results = try await service.convert([locked.appendingPathComponent("a.heic")], to: "png", nextToOriginals: true, fallback: spare)
+        #expect(results.map(\.path) == [spare.appendingPathComponent("a.png").path])
+    }
+
+    @Test func reportsFailuresAndKeepsGoing() async throws {
+        let dir = try scratch()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let service = try await service(in: dir)
+        let bad = dir.appendingPathComponent("bad.heic"), good = dir.appendingPathComponent("good.heic")
+        try Data("broken".utf8).write(to: bad)
+        try Data("fine".utf8).write(to: good)
+        await #expect(throws: ConvertService.Failure.self) { try await service.convert([bad], to: "jpg", nextToOriginals: true, fallback: dir) }
+        #expect(try await service.convert([bad, good], to: "jpg", nextToOriginals: true, fallback: dir).map(\.lastPathComponent) == ["good.jpg"])
+    }
+
+    @Test func refusesADownloadThatWasTamperedWith() throws {
+        let dir = try scratch()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = dir.appendingPathComponent("x.tar.gz")
+        try Data("not filee".utf8).write(to: archive)
+        #expect(throws: ConvertService.Failure.self) { try ConvertService.unpack(archive, into: dir.appendingPathComponent("Filee")) }
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("Filee").path))
+    }
+
+    /// Downloads the real Filee and converts with it: CORBEL_LIVE=<folder> swift test --filter realFilee
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CORBEL_LIVE"] != nil, "downloads 140 MB"))
+    func realFilee() async throws {
+        let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["CORBEL_LIVE"]!, isDirectory: true), dir = try scratch()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let service = ConvertService(root: root)
+        if service.cli == nil { await service.install() }
+        #expect(service.cli != nil, "\(service.engine)")
+        let input = dir.appendingPathComponent("Grüße aus İzmir.png")
+        try png(400).write(to: input)
+        await service.learn(["png"])
+        #expect(service.suggestions(for: ["png"]).first == "jpg")
+        let results = try await service.convert([input], to: "jpg", nextToOriginals: true, fallback: dir)
+        #expect(results.map(\.lastPathComponent) == ["Grüße aus İzmir.jpg"])
+        #expect(CGImageSourceCreateWithURL(results[0] as CFURL, nil).flatMap(CGImageSourceGetType) as String? == "public.jpeg")
+    }
+}
+
+/// A drag at a fixed place in the window, as AppKit would report it.
+private final class FakeDrag: NSObject, NSDraggingInfo {
+    var draggingLocation: NSPoint
+    init(at point: NSPoint) { draggingLocation = point }
+
+    var draggingDestinationWindow: NSWindow? { nil }
+    var draggingSourceOperationMask: NSDragOperation { .copy }
+    var draggedImageLocation: NSPoint { draggingLocation }
+    var draggedImage: NSImage? { nil }
+    let draggingPasteboard = NSPasteboard.withUniqueName()
+    var draggingSource: Any? { nil }
+    var draggingSequenceNumber: Int { 1 }
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    var draggingFormation = NSDraggingFormation.none
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
+                                searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    func resetSpringLoading() {}
+}
+
+@MainActor private final class DropRecorder: IslandHostDelegate {
+    var point = CGPoint.zero
+    func pointerEntered() {}
+    func pointerExited() {}
+    func swiped(down: Bool) {}
+    func dragEntered(_ board: NSPasteboard) {}
+    func dragMoved(to point: CGPoint) { self.point = point }
+    func dragEnded() {}
+    func dropped(_ info: NSDraggingInfo, at point: CGPoint) -> Bool { self.point = point; return true }
+}
+
+@MainActor @Suite struct DropZoneTests {
+    /// Lights up each target, finds the lit pixels in the drawn window and drops exactly there.
+    @Test func aDropLandsOnTheTargetUnderThePointer() throws {
+        let dir = try scratch()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let shelf = ShelfStore(root: dir, persists: false)
+        shelf.converter.preview(formats: ["heic": FileFormat(id: "heic", category: "image", targets: ["png", "jpg", "webp", "tiff", "gif", "ico", "avif", "pdf"])])
+        let model = AppModel(prefs: Prefs(store: UserDefaults(suiteName: "corbel.tests.\(UUID().uuidString)")!), shelf: shelf)
+        let presenter = IslandPresenter(model: model, metrics: NotchMetrics(width: 186, height: 32, hasNotch: true))
+        (presenter.isExpanded, presenter.tab, presenter.isDropTargeted, presenter.dragExtensions) = (true, .shelf, true, ["heic"])
+        let host = IslandHostView(content: IslandView(model: model, presenter: presenter)), recorder = DropRecorder()
+        host.delegate = recorder
+        // Smaller than the canvas, like the real panel around the open island.
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 704, height: 260), styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+
+        #expect(presenter.dragFormats.count == 8)
+        for zone in [DropZone.airDrop, .shelf] + presenter.dragFormats.map(DropZone.format) {
+            presenter.dropZone = zone
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            let lit = try #require(litCenter(of: host), "\(zone) isn't drawn")
+            #expect(host.performDragOperation(FakeDrag(at: lit)))
+            #expect(presenter.zone(at: recorder.point) == zone, "\(zone) lit at \(lit)")
+            _ = host.draggingUpdated(FakeDrag(at: lit))
+            #expect(presenter.zone(at: recorder.point) == zone)
+        }
+    }
+
+    /// Center of the white tile, in window coordinates (origin bottom left).
+    private func litCenter(of view: NSView) -> CGPoint? {
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
+        var box = CGRect.null
+        for y in stride(from: 0, to: bitmap.pixelsHigh, by: 3) {
+            var run = 0
+            for x in 0..<bitmap.pixelsWide {
+                let color = bitmap.colorAt(x: x, y: y)
+                run = color.map { $0.alphaComponent > 0.95 && $0.redComponent > 0.95 && $0.greenComponent > 0.95 } == true ? run + 1 : 0
+                // Longer than any stroke of a letter or icon.
+                if CGFloat(run) > 30 * scale { box = box.union(CGRect(x: x - run, y: y, width: run, height: 1)) }
+            }
+        }
+        return box.isNull ? nil : CGPoint(x: box.midX / scale, y: view.bounds.height - box.midY / scale)
     }
 }

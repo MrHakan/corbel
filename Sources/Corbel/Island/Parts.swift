@@ -103,6 +103,19 @@ struct PillButton: ButtonStyle {
     }
 }
 
+struct ProgressRing: View {
+    var value: Double
+    var width: CGFloat = 2.5
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(.white.opacity(0.18), lineWidth: width)
+            Circle().trim(from: 0, to: value).stroke(.tint, style: .init(lineWidth: width, lineCap: .round)).rotationEffect(.degrees(-90))
+        }
+        .animation(.easeOut(duration: 0.2), value: value)
+    }
+}
+
 struct TimerText: View {
     let timer: Countdown
 

@@ -26,9 +26,16 @@ struct Notice: Equatable {
     var title: String
     var detail: String = ""
     var link: URL?
+    var linkTitle = "Join"
     /// Shows a shrinking ring until this date instead of the symbol.
     var countdownTo: Date?
     var artwork: NSImage?
+
+    /// Opens a web link, shows a file in Finder.
+    @MainActor func follow() {
+        guard let link else { return }
+        if link.isFileURL { NSWorkspace.shared.activateFileViewerSelecting([link]) } else { NSWorkspace.shared.open(link) }
+    }
 }
 
 struct Level: Equatable {
@@ -149,11 +156,18 @@ final class AppModel {
             self?.show(.notice(Notice(symbol: "calendar", tint: event.color, title: event.title,
                                       detail: Clock.until(event.start, now: Date()), link: event.meeting)), for: 12)
         }
+        shelf.onConverted = { [weak self] files in
+            guard let self, let first = files.first else { return }
+            show(.notice(Notice(symbol: "checkmark", tint: accent, title: files.count == 1 ? first.lastPathComponent : "\(files.count) files",
+                                detail: "Converted", link: first, linkTitle: "Show")), for: 5)
+        }
+        Task.detached(priority: .background) { ConvertService.sweep() }
         applyPrefs()
     }
 
     func stopServices() {
         media.stop()
+        shelf.converter.stop()
         keys.stop()
         awake.stop()
     }

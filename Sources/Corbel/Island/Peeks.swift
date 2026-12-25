@@ -7,10 +7,19 @@ struct CompactView: View {
     let metrics: NotchMetrics
     let wing: CGFloat
 
+    private var converting: Double? { model.shelf.converter.progress }
+
+    private var label: String {
+        if let converting { return "Converting, \(Int(converting * 100)) percent" }
+        return model.media.song.map { "Playing \($0.title), \($0.artist)" } ?? "Timer running"
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             Group {
-                if model.showsMusic {
+                if converting != nil {
+                    Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.primary)
+                } else if model.showsMusic {
                     Cover(image: model.media.artwork, size: 20, radius: 5)
                 } else if let timer = model.timer {
                     TimerRing(timer: timer, tint: model.accent, width: 2.5).frame(width: 16, height: 16)
@@ -19,7 +28,12 @@ struct CompactView: View {
             .frame(width: wing)
             Spacer(minLength: 0)
             Group {
-                if let timer = model.timer {
+                if let converting {
+                    HStack(spacing: 5) {
+                        ProgressRing(value: converting, width: 2).frame(width: 12, height: 12)
+                        Text("\(Int(converting * 100))%").font(.system(size: 11, weight: .semibold, design: .rounded)).monospacedDigit()
+                    }
+                } else if let timer = model.timer {
                     TimerText(timer: timer)
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundStyle(timer.isPaused ? Ink.secondary : model.accent)
@@ -31,7 +45,7 @@ struct CompactView: View {
         }
         .frame(height: metrics.height)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.media.song.map { "Playing \($0.title), \($0.artist)" } ?? "Timer running")
+        .accessibilityLabel(label)
     }
 }
 
@@ -101,8 +115,8 @@ struct NoticeView: View {
             }
             .lineLimit(1)
             Spacer(minLength: 8)
-            if let link = notice.link {
-                Button("Join") { NSWorkspace.shared.open(link); model.dismissPeek() }.buttonStyle(PillButton(prominent: true))
+            if notice.link != nil {
+                Button(notice.linkTitle) { model.dismissPeek(); notice.follow() }.buttonStyle(PillButton(prominent: true))
             }
         }
         .padding(.horizontal, 16)

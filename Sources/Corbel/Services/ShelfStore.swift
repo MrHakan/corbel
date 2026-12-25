@@ -13,6 +13,9 @@ final class ShelfStore {
     private(set) var busy: String?
     var message: String?
 
+    let converter: ConvertService
+    @ObservationIgnored var onConverted: ([URL]) -> Void = { _ in }
+
     @ObservationIgnored let folder: URL
     @ObservationIgnored private var index: URL { folder.deletingLastPathComponent().appendingPathComponent("shelf.json") }
     @ObservationIgnored private let persists: Bool
@@ -21,6 +24,7 @@ final class ShelfStore {
         let base = root ?? URL.applicationSupportDirectory.appendingPathComponent("Corbel", isDirectory: true)
         folder = base.appendingPathComponent("Shelf", isDirectory: true)
         self.persists = persists
+        converter = ConvertService(root: base, finds: persists)
         guard persists else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         load()
@@ -118,6 +122,25 @@ final class ShelfStore {
         }
         guard !jobs.isEmpty else { return say("No images selected") }
         run("Shrinking") { try jobs.map { try FileWork.shrink($0.0, to: $0.1); return $0.1 } }
+    }
+
+    /// `ownCopies` are files a browser or Photos wrote just for this; only the results are kept.
+    func convert(_ urls: [URL], to target: String, ownCopies: Bool = false) {
+        Task {
+            defer { if ownCopies { urls.forEach { try? FileManager.default.removeItem(at: $0) } } }
+            do {
+                let results = try await converter.convert(urls, to: target, nextToOriginals: !ownCopies, fallback: folder)
+                add(results)
+                selection = Set(items.filter { results.map(\.standardizedFileURL).contains($0.url) }.map(\.id))
+                onConverted(results)
+            } catch let failure as ConvertService.Failure {
+                say(failure.reason)
+            } catch is CancellationError {
+                say("Stopped")
+            } catch {
+                say("The conversion failed")
+            }
+        }
     }
 
     func copyText(from item: ShelfItem) {

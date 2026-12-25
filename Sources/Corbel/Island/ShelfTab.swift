@@ -9,23 +9,69 @@ struct ShelfTab: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            VStack(spacing: 8) {
-                if shelf.items.isEmpty { empty } else { files; actions }
+            if presenter.isDropTargeted, !presenter.dragFormats.isEmpty {
+                formats(presenter.dragFormats)
+            } else {
+                VStack(spacing: 8) {
+                    if shelf.items.isEmpty { empty } else { files; actions }
+                }
             }
             airDrop
         }
+        .task(id: shelf.items) { await shelf.converter.learn(shelf.items.map(\.url.pathExtension)) }
     }
+
+    // MARK: While dragging
+
+    private func formats(_ formats: [String]) -> some View {
+        HStack(spacing: 10) {
+            DropTile(zone: .shelf, presenter: presenter, radius: 16) {
+                VStack(spacing: 8) {
+                    Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 22, weight: .medium))
+                    Text("Shelf").font(.system(size: 11.5, weight: .semibold))
+                }
+            }
+            .frame(width: 104)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Convert to").font(.system(size: 11, weight: .medium)).foregroundStyle(Ink.secondary).padding(.leading, 2)
+                Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                    ForEach(Array(stride(from: 0, to: formats.count, by: 4)), id: \.self) { start in
+                        GridRow {
+                            ForEach(start..<start + 4, id: \.self) { index in
+                                if index < formats.count {
+                                    DropTile(zone: .format(formats[index]), presenter: presenter, radius: 12) {
+                                        Text(formats[index].uppercased()).font(.system(size: 14, weight: .semibold, design: .rounded))
+                                    }
+                                    .accessibilityLabel("Convert to \(formats[index])")
+                                } else {
+                                    Color.clear
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .transition(.opacity.animation(.easeOut(duration: 0.12)))
+    }
+
+    // MARK: Contents
 
     private var empty: some View {
         VStack(spacing: 6) {
             Image(systemName: "tray.and.arrow.down").font(.system(size: 22, weight: .medium)).foregroundStyle(Ink.secondary)
             Text(presenter.isDropTargeted ? "Let go to keep it here" : "Drop files here").font(.system(size: 13, weight: .semibold))
-            Text("Text, links and images work too").font(.system(size: 11)).foregroundStyle(Ink.tertiary)
+            if shelf.converter.progress != nil || shelf.message != nil {
+                status.frame(height: 26)
+            } else {
+                Text(shelf.converter.cli == nil ? "Text, links and images work too" : "Drag a file in to keep or convert it")
+                    .font(.system(size: 11)).foregroundStyle(Ink.tertiary)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(.white.opacity(presenter.isDropTargeted && !presenter.isAirDropTargeted ? 0.4 : 0.16), style: .init(lineWidth: 1.5, dash: [5, 5]))
+                .strokeBorder(.white.opacity(presenter.isDropTargeted && presenter.dropZone == .shelf ? 0.4 : 0.16), style: .init(lineWidth: 1.5, dash: [5, 5]))
         }
     }
 
@@ -43,15 +89,9 @@ struct ShelfTab: View {
 
     private var actions: some View {
         HStack(spacing: 6) {
-            Group {
-                if let busy = shelf.busy {
-                    HStack(spacing: 6) { ProgressView().controlSize(.mini); Text(busy + "…") }
-                } else {
-                    Text(shelf.message ?? caption)
-                }
-            }
-            .font(.system(size: 11)).foregroundStyle(Ink.secondary).lineLimit(1)
+            status
             Spacer(minLength: 4)
+            Button("Convert") { convertMenu() }
             Button("Zip") { shelf.zip(shelf.targets) }
             if shelf.targets.contains(where: \.isImage) { Button("Shrink") { shelf.shrink(shelf.targets) }.help("Smaller JPEG copies, 2048 px") }
             Button("Copy") { shelf.copy(shelf.targets) }
@@ -61,29 +101,79 @@ struct ShelfTab: View {
         .disabled(shelf.busy != nil)
     }
 
+    private var status: some View {
+        HStack(spacing: 6) {
+            if let busy = shelf.busy {
+                ProgressView().controlSize(.mini)
+                Text(busy + "…")
+            } else if let progress = shelf.converter.progress {
+                ProgressRing(value: progress, width: 2).frame(width: 12, height: 12)
+                Text("Converting \(Int(progress * 100))%")
+                Button("Stop") { shelf.converter.stop() }.buttonStyle(PillButton())
+            } else if case .installing(let fraction) = shelf.converter.engine {
+                ProgressRing(value: fraction ?? 1, width: 2).frame(width: 12, height: 12)
+                Text(fraction.map { "Getting Filee \(Int($0 * 100))%" } ?? "Setting up Filee…")
+            } else {
+                Text(shelf.message ?? caption)
+            }
+        }
+        .font(.system(size: 11)).monospacedDigit().foregroundStyle(Ink.secondary).lineLimit(1)
+    }
+
+    private func convertMenu() {
+        let targets = shelf.targets
+        Task {
+            await shelf.converter.learn(targets.map(\.url.pathExtension))
+            let menu = NSMenu()
+            menu.addFormats(for: targets, shelf: shelf)
+            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        }
+    }
+
     private var caption: String {
         let count = shelf.selection.isEmpty ? shelf.items.count : shelf.selection.count
         return "\(count) \(count == 1 ? "file" : "files")" + (shelf.selection.isEmpty ? "" : " selected")
     }
 
+    private var isOnAirDrop: Bool { presenter.isDropTargeted && presenter.dropZone == .airDrop }
+
     private var airDrop: some View {
         Button { shelf.airDrop(shelf.targets.map(\.url)) } label: {
             VStack(spacing: 8) {
                 Image(systemName: "dot.radiowaves.up.forward").font(.system(size: 24, weight: .medium))
-                    .symbolEffect(.variableColor.iterative, isActive: presenter.isAirDropTargeted)
+                    .symbolEffect(.variableColor.iterative, isActive: isOnAirDrop)
                 Text("AirDrop").font(.system(size: 11.5, weight: .semibold))
             }
-            .foregroundStyle(presenter.isAirDropTargeted ? .black : Ink.primary)
+            .foregroundStyle(isOnAirDrop ? .black : Ink.primary)
             .frame(width: 104)
             .frame(maxHeight: .infinity)
-            .background(presenter.isAirDropTargeted ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.fill), in: .rect(cornerRadius: 16, style: .continuous))
-            .scaleEffect(presenter.isAirDropTargeted ? 1.03 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.75), value: presenter.isAirDropTargeted)
+            .background(isOnAirDrop ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.fill), in: .rect(cornerRadius: 16, style: .continuous))
+            .scaleEffect(isOnAirDrop ? 1.03 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.75), value: isOnAirDrop)
         }
         .buttonStyle(.plain)
-        .disabled(shelf.items.isEmpty)
+        .disabled(shelf.items.isEmpty && !presenter.isDropTargeted)
         .help("Drop here to AirDrop, or click to send what's on the shelf")
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("canvas")) } action: { presenter.airDropFrame = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("canvas")) } action: { presenter.zoneFrames[.airDrop] = $0 }
+    }
+}
+
+/// A target for the file being dragged. The panel does the hit testing; this only reports where it is and lights up.
+private struct DropTile<Label: View>: View {
+    let zone: DropZone
+    let presenter: IslandPresenter
+    let radius: CGFloat
+    @ViewBuilder var label: Label
+
+    var body: some View {
+        let isOn = presenter.dropZone == zone
+        label
+            .foregroundStyle(isOn ? .black : Ink.primary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(Ink.fill), in: .rect(cornerRadius: radius, style: .continuous))
+            .scaleEffect(isOn ? 1.03 : 1)
+            .animation(.spring(response: 0.22, dampingFraction: 0.75), value: isOn)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("canvas")) } action: { presenter.zoneFrames[zone] = $0 }
     }
 }
 
@@ -190,6 +280,10 @@ struct TileMouse: NSViewRepresentable {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(group.map(\.url.path).joined(separator: "\n"), forType: .string)
             }
+            let convert = NSMenuItem(title: "Convert to", action: nil, keyEquivalent: "")
+            convert.submenu = NSMenu()
+            convert.submenu?.addFormats(for: group, shelf: shelf)
+            menu.addItem(convert)
             menu.addAction("Zip") { shelf.zip(group) }
             if group.contains(where: \.isImage) { menu.addAction("Shrink Images") { shelf.shrink(group) } }
             if group.count == 1, item.isImage { menu.addAction("Copy Text from Image") { shelf.copyText(from: item) } }
@@ -219,6 +313,31 @@ private final class MenuAction: NSObject {
 }
 
 extension NSMenu {
+    /// The usual formats first, the rest in a submenu, or the way to get Filee when it isn't there.
+    @MainActor func addFormats(for items: [ShelfItem], shelf: ShelfStore) {
+        let converter = shelf.converter
+        let note = { (text: String) in self.addItem(NSMenuItem(title: text, action: nil, keyEquivalent: "")) }
+        switch converter.engine {
+        case .ready: break
+        case .installing: return note("Getting Filee…")
+        case .missing, .failed:
+            note("Converting uses Filee, a free program that runs on your Mac")
+            addAction("Get Filee (\(ConvertService.downloadSize))") { Task { await converter.install() } }
+            return
+        }
+        let extensions = NSOrderedSet(array: items.map { $0.url.pathExtension.lowercased() }).array as? [String] ?? []
+        let urls = items.map(\.url), usual = converter.suggestions(for: extensions, limit: 9)
+        guard !usual.isEmpty else { return note(items.count == 1 ? "No formats for this file" : "No format fits all of these files") }
+        for format in usual { addAction(format.uppercased()) { shelf.convert(urls, to: format) } }
+        let rest = converter.targets(for: extensions).filter { !usual.contains($0) }.sorted()
+        guard !rest.isEmpty else { return }
+        addItem(.separator())
+        let more = NSMenuItem(title: "More Formats", action: nil, keyEquivalent: "")
+        more.submenu = NSMenu()
+        for format in rest { more.submenu?.addAction(format.uppercased()) { shelf.convert(urls, to: format) } }
+        addItem(more)
+    }
+
     /// Closure-based item; the item keeps its handler alive.
     @discardableResult
     func addAction(_ title: String, key: String = "", _ run: @escaping () -> Void) -> NSMenuItem {

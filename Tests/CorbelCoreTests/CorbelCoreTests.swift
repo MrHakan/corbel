@@ -167,3 +167,31 @@ private func line(_ json: String) -> Data { Data(json.utf8) }
         #expect(!ShelfNames.fromText("../../etc", ext: "txt").contains("/"))
     }
 }
+
+@Suite struct ConversionTests {
+    let png = FileFormat(id: "png", category: "image", targets: ["bmp", "jpg", "pdf", "webp", "mp4"])
+    let jpg = FileFormat(id: "jpg", category: "image", targets: ["bmp", "pdf", "png", "webp"])
+    let docx = FileFormat(id: "docx", category: "document", targets: ["pdf", "txt", "png"])
+
+    @Test func offersTheUsualFormatsFirst() {
+        #expect(Formats.suggestions([png], limit: 3) == ["jpg", "webp", "pdf"])
+        #expect(Formats.suggestions([png], limit: 9) == ["jpg", "webp", "pdf", "bmp", "mp4"])
+        #expect(Formats.suggestions([], limit: 3).isEmpty)
+    }
+
+    @Test func mixedFilesOfferWhatFitsAll() {
+        #expect(Set(Formats.common([png, jpg])) == ["bmp", "pdf", "webp", "jpg", "png"])
+        #expect(Formats.common([png]).contains("png") == false)
+        #expect(Set(Formats.common([jpg, docx])) == ["pdf", "png"])
+    }
+
+    @Test func progressSurvivesSplitLinesAndAveragesFiles() {
+        var progress = ConversionProgress(files: 2)
+        progress.consume(line(#"{"event":"progress","source":"/a","frac"#))
+        #expect(progress.fraction == 0)
+        progress.consume(line("tion\":0.5}\nnot json\n"))
+        #expect(progress.fraction == 0.25)
+        progress.consume(line("{\"event\":\"file\",\"source\":\"/a\",\"state\":\"done\"}\n"))
+        #expect(progress.fraction == 0.5)
+    }
+}
