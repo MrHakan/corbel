@@ -350,6 +350,45 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         }
     }
 
+    /// Displays come and go and the settings open and close: nothing of them may stay behind.
+    @Test func closedIslandsAndSettingsLeaveMemory() throws {
+        weak var island: IslandController?, panel: NSWindow?, settings: NSView?, model: AppModel?
+        try autoreleasepool {
+            let (made, dir) = try self.model()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            made.prefs.haptics = false
+            model = made
+            if let screen = NSScreen.screens.first {
+                let before = NSApplication.shared.windows
+                let controller = IslandController(screen: screen, model: made)
+                island = controller
+                panel = NSApplication.shared.windows.first { window in window is IslandPanel && !before.contains { $0 === window } }
+                #expect(panel != nil)
+                panel?.alphaValue = 0.01
+                panel?.ignoresMouseEvents = true
+                controller.expand(.tools)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+                controller.tearDown()
+            }
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: SettingsView.size), styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let view = NSHostingView(rootView: SettingsView(model: made))
+            settings = view
+            window.contentView = view
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            window.contentView = nil
+            window.close()
+        }
+        // Delayed work, like the island being taken apart after closing, may hold on for a moment.
+        let deadline = Date().addingTimeInterval(5)
+        while island != nil || panel != nil || settings != nil || model != nil, Date() < deadline {
+            autoreleasepool { _ = RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        }
+        #expect(island == nil && panel == nil, "island")
+        #expect(settings == nil, "settings")
+        #expect(model == nil, "model")
+    }
+
     /// One black shape that grows and shrinks. If SwiftUI took the open island for a new view it would fade one in and the
     /// other out instead, and what is behind the island would shine through both.
     @Test(arguments: [Surface.black, .smoke]) func theIslandNeverTurnsTransparentWhileItMoves(surface: Surface) throws {

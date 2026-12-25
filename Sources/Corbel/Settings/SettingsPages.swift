@@ -278,7 +278,7 @@ struct ClipboardPage: View {
             HStack(spacing: 10) {
                 fact("memorychip.fill", "Memory only", "Gone when Corbel quits")
                 fact("key.fill", "No passwords", "Marked ones are skipped")
-                fact("clock.arrow.circlepath", "Last \(model.clipboard.history.limit)", "Pinned ones stay")
+                fact("clock.arrow.circlepath", "Up to \(model.clipboard.history.limit)", "Pinned ones stay")
             }
             ActionTile(symbol: "trash.fill", color: .red, title: "Clear history", note: count == 0 ? "Nothing to clear" : "\(count) item\(count == 1 ? "" : "s"), pinned ones stay") {
                 model.clipboard.clear()

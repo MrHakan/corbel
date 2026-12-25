@@ -33,6 +33,8 @@ public struct Clip: Identifiable, Equatable, Sendable {
         }
     }
 
+    var imageSize: Int { if case .image(let data) = content { data.count } else { 0 } }
+
     /// Decides whether copied text is a link, a colour or just text.
     public static func classify(_ raw: String) -> Content? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -58,8 +60,13 @@ public struct Clip: Identifiable, Equatable, Sendable {
 public struct ClipHistory: Equatable, Sendable {
     public private(set) var clips: [Clip] = []
     public var limit: Int
+    /// Sixty big screenshots would add up to hundreds of megabytes, so pictures are also bounded by what they weigh together.
+    public var imageBytes: Int
 
-    public init(limit: Int = 60) { self.limit = limit }
+    public init(limit: Int = 60, imageBytes: Int = 64_000_000) {
+        self.limit = limit
+        self.imageBytes = imageBytes
+    }
 
     /// Marker types from nspasteboard.org that password managers and tools set on data nobody should record.
     static let privateTypes: Set<String> = [
@@ -87,6 +94,11 @@ public struct ClipHistory: Equatable, Sendable {
         }
         clips.insert(clip, at: 0)
         while clips.count > limit, let last = clips.lastIndex(where: { !$0.isPinned }) { clips.remove(at: last) }
+        // The one just copied always stays, however big it is.
+        var total = clips.reduce(0) { $0 + $1.imageSize }
+        while total > imageBytes, let last = clips.lastIndex(where: { !$0.isPinned && $0.imageSize > 0 }), last > 0 {
+            total -= clips.remove(at: last).imageSize
+        }
     }
 
     public mutating func togglePin(_ id: UUID) {

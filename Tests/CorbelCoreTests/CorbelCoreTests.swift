@@ -104,6 +104,23 @@ private func line(_ json: String) -> Data { Data(json.utf8) }
         #expect(history.clips.count == 1)
     }
 
+    @Test func picturesAreAlsoBoundedByTheirSize() {
+        var history = ClipHistory(limit: 60, imageBytes: 100)
+        let picture = { (id: UInt8, size: Int) in Clip(content: .image(Data(repeating: id, count: size))) }
+        let sizes = { history.clips.map { if case .image(let data) = $0.content { data.count } else { 0 } } }
+        history.record(picture(1, 41))
+        history.togglePin(history.clips[0].id)
+        history.record(Clip(content: .text("text")))
+        for id in 2...5 { history.record(picture(UInt8(id), 25)) }
+        // The oldest pictures went; the pinned one and the text are still there.
+        #expect(sizes() == [25, 25, 0, 41])
+        // Too big on its own, but it is what was just copied.
+        history.record(picture(9, 500))
+        #expect(sizes() == [500, 0, 41])
+        history.record(picture(10, 10))
+        #expect(sizes() == [10, 0, 41])
+    }
+
     @Test func searchNeedsEveryWord() {
         var history = ClipHistory()
         history.record(Clip(content: .text("Quarterly report draft")))

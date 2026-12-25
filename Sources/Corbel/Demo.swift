@@ -13,13 +13,12 @@ enum Demo {
         let shelf = ShelfStore(root: files, persists: false)
         let model = AppModel(prefs: Prefs(store: MemoryDefaults()), shelf: shelf)
         shelf.converter.preview(formats: formats)
-        let cover = coverArt(), png = pngData(cover)
         model.media.preview(song: NowPlaying(title: "Slow Light", artist: "Northern Rooms", album: "Interiors", isPlaying: true,
-                                             duration: 254, elapsed: 97), artwork: cover, tint: tint(of: png))
+                                             duration: 254, elapsed: 97), artwork: NSImage(data: png) ?? NSImage(), tint: tint)
         model.power.preview(.init(percent: 82, isPluggedIn: false, isCharging: false))
         model.weather.preview(weather, place: place)
         model.calendar.preview([event])
-        for (name, data) in [("Quarterly report.pdf", pdfData()), ("Cover.png", png), ("Notes.txt", Data("Ship it".utf8)), ("Budget.csv", Data("a,b".utf8))] {
+        for (name, data) in [("Quarterly report.pdf", pdf), ("Cover.png", png), ("Notes.txt", Data("Ship it".utf8)), ("Budget.csv", Data("a,b".utf8))] {
             let url = files.appendingPathComponent(name)
             try? data.write(to: url)
             model.shelf.add([url])
@@ -40,6 +39,11 @@ enum Demo {
         Upcoming(id: "1", title: "Design review", start: Date().addingTimeInterval(24 * 60), end: Date().addingTimeInterval(84 * 60),
                  color: Color(red: 0.45, green: 0.70, blue: 1), meeting: URL(string: "https://meet.google.com/abc"))
     }
+
+    // Made once: the settings use them every time they open.
+    private static let png = pngData(coverArt())
+    private static let tint = tint(of: png)
+    private static let pdf = pdfData()
 
     private static func coverArt() -> NSImage {
         NSImage(size: NSSize(width: 320, height: 320), flipped: false) { rect in

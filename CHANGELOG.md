@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1
+
+- Pictures in the clipboard history take up 64 MB together at most. The oldest ones make room; pinned ones and the one
+  just copied always stay.
+- The preview in the settings no longer draws its sample pictures again every time, which cuts the memory it needs by
+  more than half.
+
 ## 1.2.0
 
 - The island opens and closes as one shape. Before, the closed and the open island faded into each other halfway.
