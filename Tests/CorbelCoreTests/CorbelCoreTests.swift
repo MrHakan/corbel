@@ -218,10 +218,10 @@ private func line(_ json: String) -> Data { Data(json.utf8) }
     let notch = NotchMetrics(width: 186, height: 32, hasNotch: true)
 
     @Test func aPointerBehindTheCameraComesOutBelowIt() {
-        #expect(notch.wayOut(from: CGPoint(x: 700, y: 981), screen: screen) == CGPoint(x: 700, y: 948))
-        #expect(notch.wayOut(from: CGPoint(x: 756, y: 955), screen: screen) == CGPoint(x: 756, y: 948))
+        #expect(notch.wayOut(from: CGPoint(x: 700, y: 981), screen: screen) == CGPoint(x: 700, y: 949))
+        #expect(notch.wayOut(from: CGPoint(x: 756, y: 955), screen: screen) == CGPoint(x: 756, y: 949))
         // Where it comes out it is visible, so it isn't moved again.
-        #expect(notch.wayOut(from: CGPoint(x: 700, y: 948), screen: screen) == nil)
+        #expect(notch.wayOut(from: CGPoint(x: 700, y: 949), screen: screen) == nil)
     }
 
     @Test func aVisiblePointerIsLeftAlone() {

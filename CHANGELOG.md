@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2
+
+- The pointer moves freely around the notch. Sliding along the edge of the camera with the island open used to stop it
+  for a quarter of a second at a time.
+
 ## 1.2.1
 
 - Pictures in the clipboard history take up 64 MB together at most. The oldest ones make room; pinned ones and the one

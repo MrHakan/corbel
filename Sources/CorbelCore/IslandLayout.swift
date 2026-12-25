@@ -25,7 +25,7 @@ public struct NotchMetrics: Equatable, Sendable {
     /// in the same coordinates as `screen` (origin bottom left), or nil when the pointer can be seen.
     public func wayOut(from point: CGPoint, screen: CGRect) -> CGPoint? {
         guard hasNotch, abs(point.x - screen.midX) < width / 2, point.y > screen.maxY - height, point.y <= screen.maxY + 1 else { return nil }
-        return CGPoint(x: point.x, y: screen.maxY - height - 2)
+        return CGPoint(x: point.x, y: screen.maxY - height - 1)
     }
 
     static func even(_ value: CGFloat) -> CGFloat { (value / 2).rounded(.up) * 2 }

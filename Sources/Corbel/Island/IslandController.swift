@@ -203,9 +203,10 @@ final class IslandController: IslandHostDelegate {
               let exit = presenter.metrics.wayOut(from: NSEvent.mouseLocation, screen: screenFrame),
               // With a display above this one, the way up leads through here.
               !NSScreen.screens.contains(where: { $0.frame.minY >= screenFrame.maxY - 1 && $0.frame.minX < exit.x && $0.frame.maxX > exit.x }) else { return }
+        // macOS ignores the mouse for a quarter of a second after an app has moved the pointer. Someone sliding along the
+        // edge touches it all the time and would be stuck there.
+        CGEventSource(stateID: .combinedSessionState)?.localEventsSuppressionInterval = 0
         CGWarpMouseCursorPosition(CGPoint(x: exit.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - exit.y))
-        // Without this, macOS ignores the mouse for a quarter of a second after moving the pointer.
-        CGAssociateMouseAndMouseCursorPosition(1)
     }
 
     private func closeIfAway() {
