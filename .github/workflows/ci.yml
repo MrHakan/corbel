@@ -25,6 +25,8 @@ jobs:
         run: |
           plutil -lint build/Corbel.app/Contents/Info.plist
           lipo -archs build/Corbel.app/Contents/MacOS/Corbel | grep -q "x86_64 arm64"
+          plutil -lint build/Corbel.app/Contents/Library/LaunchDaemons/*.plist
+          lipo -archs build/Corbel.app/Contents/Helpers/CorbelCharge | grep -q "x86_64 arm64"
           lipo -archs build/Corbel.app/Contents/Frameworks/MediaRemoteAdapter.framework/MediaRemoteAdapter | grep -q "x86_64 arm64"
           codesign --verify --deep --strict build/Corbel.app
           bash -n install.sh scripts/*.sh

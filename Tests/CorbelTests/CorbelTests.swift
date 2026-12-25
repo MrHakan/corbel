@@ -512,33 +512,68 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
             #expect(care.chargeLimit == target)
         }
     }
+}
 
-    /// Any battery is hotter than 5°, so this pauses at once. It claims to be charging; the assertion it makes is real.
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["CORBEL_LIVE_BATTERY"] != nil)) func realPause() throws {
-        let care = BatteryCare()
-        var told = 0
-        care.onPause = { _ in told += 1 }
-        let charging = PowerService.State(percent: 60, isPluggedIn: true, isCharging: true)
-        care.powerChanged(charging)
-        #expect(!care.isPaused, "off by default")
-        care.start(limit: 5)
-        care.powerChanged(.init(percent: 60, isPluggedIn: true, isCharging: false))
-        #expect(try care.isPaused && told == 1 && assertions().contains("Corbel: battery is hot"))
-        care.powerChanged(.init(percent: 60, isPluggedIn: false, isCharging: false))
-        #expect(try !care.isPaused && !assertions().contains("Corbel: battery is hot"))
-        care.powerChanged(charging)
-        #expect(care.isPaused)
-        care.stop()
-        #expect(try !care.isPaused && !assertions().contains("Corbel: battery is hot"))
+@MainActor @Suite struct HeatPauseTests {
+    private final class Pauser: ChargePausing {
+        var log: [String] = [], answer: (held: Int, limit: Int)? = (60, 80), onLost: @MainActor () -> Void = {}
+        func hold(onLost: @escaping @MainActor () -> Void) async -> (held: Int, limit: Int)? {
+            log.append("hold")
+            self.onLost = onLost
+            return answer
+        }
+        func letGo() { log.append("go") }
     }
 
-    private func assertions() throws -> String {
-        let process = Process(), output = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        process.arguments = ["-g", "assertions"]
-        process.standardOutput = output
-        try process.run()
-        return String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    private let charging = PowerService.State(percent: 60, isPluggedIn: true, isCharging: true)
+
+    private func settle() async { for _ in 0..<20 { await Task.yield() } }
+
+    @Test func pausesWhileHotAndOnlyThen() async {
+        let pauser = Pauser()
+        var degrees = 36.0, told = 0
+        let care = BatteryCare(pauser: pauser, reading: { degrees })
+        care.onPause = { _ in told += 1 }
+        care.powerChanged(charging)
+        await settle()
+        #expect(!care.isPaused && pauser.log.isEmpty, "off by default")
+        care.start(limit: 35)
+        await settle()
+        care.powerChanged(.init(percent: 60, isPluggedIn: true, isCharging: false))
+        await settle()
+        #expect(care.isPaused && told == 1 && pauser.log == ["hold"])
+        degrees = 32
+        care.powerChanged(.init(percent: 60, isPluggedIn: true, isCharging: false))
+        #expect(!care.isPaused && pauser.log == ["hold", "go"])
+        degrees = 36
+        care.powerChanged(charging)
+        await settle()
+        #expect(care.isPaused)
+        care.powerChanged(.init(percent: 60, isPluggedIn: false, isCharging: false))
+        #expect(!care.isPaused && pauser.log == ["hold", "go", "hold", "go"])
+        care.powerChanged(charging)
+        await settle()
+        care.stop()
+        #expect(!care.isPaused && pauser.log.last == "go")
+    }
+
+    @Test func saysSoWhenItCannotPause() async {
+        let pauser = Pauser()
+        pauser.answer = nil
+        let care = BatteryCare(pauser: pauser, reading: { 40 })
+        care.start(limit: 35)
+        care.powerChanged(charging)
+        await settle()
+        #expect(!care.isPaused && care.isIgnored)
+        pauser.answer = (60, 80)
+        care.powerChanged(charging)
+        await settle()
+        #expect(care.isPaused && !care.isIgnored)
+        // The helper went away: ask again.
+        pauser.onLost()
+        await settle()
+        #expect(care.isPaused && pauser.log.filter { $0 == "hold" }.count == 3)
+        care.stop()
     }
 }
 

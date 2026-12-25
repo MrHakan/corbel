@@ -284,3 +284,54 @@ private func line(_ json: String) -> Data { Data(json.utf8) }
         #expect(nothing.health == nil && nothing.cycles == nil)
     }
 }
+
+@Suite struct ChargeHoldTests {
+    private final class Store: ChargeStore {
+        var target: ChargeTarget?, saved: SavedTarget?, ignoresWrites = false
+        init(_ state: Int, _ limit: Int) { target = ChargeTarget(state: state, limit: limit) }
+        func read() -> ChargeTarget? { target }
+        func write(_ new: ChargeTarget) { if !ignoresWrites { target = new } }
+        func setEnabled(_ isOn: Bool) -> Bool { target = ChargeTarget(state: isOn ? 1 : 0, limit: 80); return true }
+    }
+
+    @Test func holdsAtTheCurrentChargeAndPutsTheLimitBack() {
+        let store = Store(1, 80), charge = ChargeHold(store: store)
+        let first = charge.hold(percent: 71), again = charge.hold(percent: 72)
+        #expect(first?.held == 71 && first?.limit == 80 && again?.held == 71)
+        #expect(store.target == ChargeTarget(state: 1, limit: 71))
+        // A helper that crashed or lost power starts over with what it wrote down.
+        ChargeHold(store: store).restore()
+        #expect(store.target == ChargeTarget(state: 1, limit: 80) && store.saved == nil)
+    }
+
+    @Test func aLimitThatWasOffIsOffAgain() {
+        let store = Store(0, 100), charge = ChargeHold(store: store)
+        #expect(charge.hold(percent: 100)?.held == 99 && store.target == ChargeTarget(state: 1, limit: 99))
+        charge.restore()
+        #expect(store.target?.state == 0)
+    }
+
+    @Test func aLimitPickedInTheMeantimeStays() {
+        let store = Store(1, 80), charge = ChargeHold(store: store)
+        _ = charge.hold(percent: 60)
+        store.target = ChargeTarget(state: 1, limit: 90)
+        charge.restore()
+        #expect(store.target == ChargeTarget(state: 1, limit: 90) && store.saved == nil)
+    }
+
+    @Test func leavesEverythingAloneOtherwise() {
+        for (state, limit, percent) in [(2, 80, 60), (1, 80, 19), (1, 80, 0)] {
+            let store = Store(state, limit)
+            #expect(ChargeHold(store: store).hold(percent: percent) == nil)
+            #expect(store.target == ChargeTarget(state: state, limit: limit) && store.saved == nil)
+        }
+        let full = Store(1, 80)
+        #expect(ChargeHold(store: full).hold(percent: 80)?.held == 80 && full.saved == nil)
+        let unknown = Store(1, 80)
+        unknown.target = nil
+        #expect(ChargeHold(store: unknown).hold(percent: 60) == nil)
+        let stubborn = Store(1, 80)
+        stubborn.ignoresWrites = true
+        #expect(ChargeHold(store: stubborn).hold(percent: 60) == nil && stubborn.saved == nil)
+    }
+}

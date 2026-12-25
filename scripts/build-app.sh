@@ -16,9 +16,14 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$FRAMEWORK/Versions/A/
 arch_flags=() clang_flags=()
 for arch in $ARCHS; do arch_flags+=(--arch "$arch"); clang_flags+=(-arch "$arch"); done
 
+mkdir -p "$APP/Contents/Helpers" "$APP/Contents/Library/LaunchDaemons"
 swift build -c release --product Corbel "${arch_flags[@]}"
-cp "$(swift build -c release "${arch_flags[@]}" --show-bin-path)/Corbel" "$APP/Contents/MacOS/Corbel"
-strip -x "$APP/Contents/MacOS/Corbel"
+swift build -c release --product CorbelCharge "${arch_flags[@]}"
+bin="$(swift build -c release "${arch_flags[@]}" --show-bin-path)"
+cp "$bin/Corbel" "$APP/Contents/MacOS/Corbel"
+cp "$bin/CorbelCharge" "$APP/Contents/Helpers/CorbelCharge"
+strip -x "$APP/Contents/MacOS/Corbel" "$APP/Contents/Helpers/CorbelCharge"
+cp Resources/io.github.mrhakan.corbel.charge.plist "$APP/Contents/Library/LaunchDaemons/"
 sed "s/__VERSION__/$VERSION/g" Resources/Info.plist > "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
@@ -45,5 +50,6 @@ cp "$VENDOR/bin/mediaremote-adapter.pl" "$APP/Contents/Resources/"
 cp "$VENDOR/LICENSE" "$APP/Contents/Resources/mediaremote-adapter-LICENSE.txt"
 
 codesign --force --sign - "$FRAMEWORK"
+codesign --force --sign - --identifier io.github.mrhakan.corbel.charge "$APP/Contents/Helpers/CorbelCharge"
 codesign --force --sign - ${CODESIGN_FLAGS:-} "$APP"
 echo "Built $APP $VERSION ($(lipo -archs "$APP/Contents/MacOS/Corbel"))"

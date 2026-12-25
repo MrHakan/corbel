@@ -127,7 +127,7 @@ final class AppModel {
         prefs.calendar ? calendar.start() : calendar.stop()
         prefs.weather ? weather.start(place: prefs.place, fahrenheit: prefs.fahrenheit) : weather.stop()
         if prefs.replaceSystemHUD { keys.start() } else { keys.stop() }
-        prefs.heatPause ? battery.start(limit: Double(prefs.heatLimit)) : battery.stop()
+        prefs.heatPause && battery.canPause ? battery.start(limit: Double(prefs.heatLimit)) : battery.stop()
         scheduleEyeBreak()
     }
 

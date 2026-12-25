@@ -64,7 +64,7 @@ is gone when Corbel quits. Copies that password managers mark as secret are skip
 <p align="center"><img src="assets/tools.png" width="760" alt="Focus timer, keep awake and eye breaks"></p>
 
 **Battery.** See health, cycles and temperature, set the limit macOS charges to, and let charging wait while the battery is
-hot. Corbel needs no helper or administrator password for it. The limit appears where macOS offers one.
+hot. The limit appears where macOS offers one, the heat pause needs macOS 27.
 
 <p align="center"><img src="assets/battery.png" width="760" alt="The battery page with charge limit and heat protection"></p>
 
@@ -100,6 +100,12 @@ Corbel has no account, analytics or server. It works without any permission; two
 | Replacing the macOS volume and brightness overlay | Accessibility |
 | Next event | Calendars |
 
+**Don't charge while hot** is the only part that needs an administrator password, once. macOS lets nobody but root stop
+charging below 80%, so Corbel installs a small helper ([source](Sources/CorbelCharge/main.swift)). All it can do is hold the
+battery at its current charge, put your limit back and remove itself. It runs only while charging is paused, and your limit
+is back within seconds if Corbel quits or crashes. To remove it, turn the switch off and choose **Remove**, before you
+delete Corbel.
+
 macOS may also ask before Corbel reads the clipboard; allow it for clipboard history.
 
 It goes online in three cases: weather sends the coordinates of the city you picked to [Open-Meteo](https://open-meteo.com),
@@ -116,14 +122,15 @@ scripts/build-app.sh       # build/Corbel.app
 .build/debug/Corbel --snapshot shots   # draws every state with sample data
 ```
 
-`CorbelCore` holds the logic that doesn't need a screen, `Corbel` the app. A new `VERSION` on `main` publishes a release.
+`CorbelCore` holds the logic that doesn't need a screen, `Corbel` the app, `CorbelCharge` the helper that pauses charging. A new `VERSION` on `main` publishes a release.
 
 ## Credits
 
 Since macOS 15.4 apps can't read Now Playing themselves. Corbel uses
 [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) by Jonas van den Berg (BSD-3-Clause) for that.
 Files are converted by [Filee](https://github.com/KnifeLemon/Filee) by Myeonggu Kim (MIT), which runs as its own program.
+[batt](https://github.com/charlie0129/batt) showed where macOS 27 keeps its charge limit.
 [Sapphire](https://github.com/cshariq/Sapphire) and [Droppy](https://getdroppy.app) inspired the idea; Corbel shares no
-code with either.
+code with any of the three.
 
 [MIT](LICENSE)

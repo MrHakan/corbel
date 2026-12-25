@@ -5,8 +5,9 @@
 - New **Battery** page in the settings: health, charge cycles and temperature at a glance.
 - **Stop charging at** 80 to 100%. This sets the limit macOS has itself, so it also holds while the Mac sleeps or Corbel is
   closed. It appears where macOS offers such a limit.
-- **Don't charge while hot** pauses charging when the battery gets warm (33, 35 or 38°) and goes on once it is 3° cooler. An
-  almost empty battery is always charged. Off until you turn it on.
+- **Don't charge while hot** pauses charging when the battery gets warm (33, 35 or 38°) and goes on once it is 3° cooler. The
+  Mac keeps running from the adapter meanwhile. An almost empty battery is always charged. Needs macOS 27 and your password
+  once, because only a helper that runs as root can stop charging. Off until you turn it on, and removable in the settings.
 - A note beside the camera when charging pauses, and when the battery passes 42° while plugged in.
 
 ## 1.2.4

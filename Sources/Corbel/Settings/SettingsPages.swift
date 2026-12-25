@@ -458,14 +458,22 @@ struct BatteryPage: View {
                 }
                 .modifier(LiftSurface(isLifted: false))
             }
-            ToggleTile(symbol: "thermometer.high", color: .orange, title: "Don't charge while hot", note: "Waits until the battery has cooled down", isOn: $prefs.heatPause)
-            TileLabel(symbol: "flame.fill", color: .red, title: "Hot means", note: "Goes on \(margin)° below") {
-                Segments(label: "Hot means", choices: [33, 35, 38].map { ($0, model.degrees(Double($0))) }, selection: prefs.heatLimit) { prefs.heatLimit = $0 }
+            if battery.offersPause {
+                ToggleTile(symbol: "thermometer.high", color: .orange, title: "Don't charge while hot", note: pauseNote, isOn: pausesWhenHot)
+                    .disabled(battery.isInstalling)
+                TileLabel(symbol: "flame.fill", color: .red, title: "Hot means", note: "Goes on \(margin)° below") {
+                    Segments(label: "Hot means", choices: [33, 35, 38].map { ($0, model.degrees(Double($0))) }, selection: prefs.heatLimit) { prefs.heatLimit = $0 }
+                }
+                .modifier(LiftSurface(isLifted: false))
+                .disabled(!pausesWhenHot.wrappedValue)
+                .opacity(pausesWhenHot.wrappedValue ? 1 : 0.4)
+                if battery.isIgnored { Hint(text: "The battery is hot, but charging can't be paused right now.") }
+                if battery.canPause, !prefs.heatPause {
+                    Hint(text: "The helper that pauses charging is still installed.", symbol: "gearshape.fill", color: Ink.secondary, button: "Remove") {
+                        Task { await battery.removeHelper() }
+                    }
+                }
             }
-            .modifier(LiftSurface(isLifted: false))
-            .disabled(!prefs.heatPause)
-            .opacity(prefs.heatPause ? 1 : 0.4)
-            if battery.isIgnored { Hint(text: "Corbel asked macOS to pause charging, but it is still charging.") }
         }
         .task { await battery.loadDetails() }
         .task {
@@ -474,6 +482,20 @@ struct BatteryPage: View {
                 try? await Task.sleep(for: .seconds(5))
             }
         }
+    }
+
+    /// The first time this installs the helper. Cancel the password and it stays off.
+    private var pausesWhenHot: Binding<Bool> {
+        let battery = model.battery
+        return Binding { prefs.heatPause && battery.canPause } set: { isOn in
+            guard isOn, !battery.canPause else { return prefs.heatPause = isOn }
+            Task { if await battery.installHelper() { prefs.heatPause = true } }
+        }
+    }
+
+    private var pauseNote: String {
+        if model.battery.isInstalling { return "Waiting for your password" }
+        return model.battery.canPause ? "Waits until the battery has cooled down" : "Installs a small helper, asks for your password once"
     }
 
     private var margin: Int { Int((prefs.fahrenheit ? HeatGuard.margin * 9 / 5 : HeatGuard.margin).rounded()) }

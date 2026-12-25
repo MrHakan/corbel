@@ -66,6 +66,7 @@ enum Snapshots {
         for page in SettingsPage.allCases {
             let model = Demo.model()
             (model.prefs.calendar, model.prefs.weather, model.prefs.place) = (true, true, Demo.place)
+            model.prefs.heatPause = true
             write(SettingsView(model: model, page: page), size: SettingsView.size, to: folder.appendingPathComponent("settings-\(page.rawValue).png"))
         }
     }

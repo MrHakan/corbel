@@ -170,19 +170,21 @@ struct PictureChoice<Picture: View>: View {
 /// Something that needs the user before a feature can work, with the button that gets there.
 struct Hint: View {
     let text: String
+    var symbol = "exclamationmark.circle.fill"
+    var color = Color.orange
     var button = ""
     var action: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 9) {
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+            Image(systemName: symbol).foregroundStyle(color)
             Text(text).font(.system(size: 12)).foregroundStyle(Ink.primary)
             Spacer(minLength: 8)
             if !button.isEmpty { Button(button, action: action).buttonStyle(PillButton()) }
         }
         .padding(.leading, 14).padding(.trailing, 9)
         .frame(minHeight: 42)
-        .background(.orange.opacity(0.10), in: .rect(cornerRadius: 14, style: .continuous))
+        .background(color.opacity(0.10), in: .rect(cornerRadius: 14, style: .continuous))
     }
 }
 
