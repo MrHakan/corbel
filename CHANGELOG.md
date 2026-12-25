@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0
+
+- New **Battery** page in the settings: health, charge cycles and temperature at a glance.
+- **Stop charging at** 80 to 100%. This sets the limit macOS has itself, so it also holds while the Mac sleeps or Corbel is
+  closed. It appears where macOS offers such a limit.
+- **Don't charge while hot** pauses charging when the battery gets warm (33, 35 or 38°) and goes on once it is 3° cooler. An
+  almost empty battery is always charged. Off until you turn it on.
+- A note beside the camera when charging pauses, and when the battery passes 42° while plugged in.
+
 ## 1.2.4
 
 - The trackpad taps once when the pointer reaches the notch. With the pointer resting just below it, the island could open

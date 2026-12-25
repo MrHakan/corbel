@@ -63,6 +63,11 @@ is gone when Corbel quits. Copies that password managers mark as secret are skip
 
 <p align="center"><img src="assets/tools.png" width="760" alt="Focus timer, keep awake and eye breaks"></p>
 
+**Battery.** See health, cycles and temperature, set the limit macOS charges to, and let charging wait while the battery is
+hot. Corbel needs no helper or administrator password for it. The limit appears where macOS offers one.
+
+<p align="center"><img src="assets/battery.png" width="760" alt="The battery page with charge limit and heat protection"></p>
+
 **At a glance.** Volume, battery and audio output changes appear beside the camera. Calendar and weather are off until you
 turn them on.
 
