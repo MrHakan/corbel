@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "assets/**", "LICENSE"]
+  pull_request:
+    paths-ignore: ["**.md", "assets/**", "LICENSE"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: swift test
+      - name: Build universal app
+        run: ARCHS="arm64 x86_64" scripts/build-app.sh
+      - name: Check bundle and scripts
+        run: |
+          plutil -lint build/Corbel.app/Contents/Info.plist
+          lipo -archs build/Corbel.app/Contents/MacOS/Corbel | grep -q "x86_64 arm64"
+          lipo -archs build/Corbel.app/Contents/Frameworks/MediaRemoteAdapter.framework/MediaRemoteAdapter | grep -q "x86_64 arm64"
+          codesign --verify --deep --strict build/Corbel.app
+          bash -n install.sh scripts/*.sh

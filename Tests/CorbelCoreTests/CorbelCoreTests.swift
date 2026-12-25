@@ -1,0 +1,169 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import CorbelCore
+
+private func line(_ json: String) -> Data { Data(json.utf8) }
+
+@Suite struct NowPlayingTests {
+    @Test func mergesDiffsAndDropsNullKeys() {
+        var decoder = NowPlayingDecoder()
+        let accepted = decoder.consume(line(#"{"type":"data","diff":false,"payload":{"title":"A","artist":"B","playing":true,"durationMicros":200000000,"elapsedTimeMicros":10000000,"timestampEpochMicros":1000000000000,"bundleIdentifier":"com.apple.WebKit.GPU","parentApplicationBundleIdentifier":"com.apple.Safari"}}"#))
+        #expect(accepted)
+        #expect(decoder.current?.duration == 200)
+        #expect(decoder.current?.bundleID == "com.apple.Safari")
+        decoder.consume(line(#"{"type":"data","diff":true,"payload":{"playing":false,"artist":null}}"#))
+        #expect(decoder.current?.title == "A")
+        #expect(decoder.current?.artist == "")
+        #expect(decoder.current?.isPlaying == false)
+        decoder.consume(line(#"{"type":"data","diff":false,"payload":{}}"#))
+        #expect(decoder.current == nil)
+    }
+
+    @Test func ignoresNoise() {
+        var decoder = NowPlayingDecoder()
+        let noise = decoder.consume(line("warning: something"))
+        let other = decoder.consume(line(#"{"type":"other","payload":{"title":"x"}}"#))
+        #expect(!noise && !other)
+        #expect(decoder.current == nil)
+    }
+
+    @Test func positionAdvancesOnlyWhilePlayingAndStopsAtTheEnd() {
+        let start = Date(timeIntervalSince1970: 1000)
+        var song = NowPlaying(title: "A", isPlaying: true, duration: 100, elapsed: 90, timestamp: start)
+        #expect(song.position(at: start.addingTimeInterval(5)) == 95)
+        #expect(song.position(at: start.addingTimeInterval(60)) == 100)
+        song.isPlaying = false
+        #expect(song.position(at: start.addingTimeInterval(60)) == 90)
+    }
+
+    @Test func linesSurviveAnyChunking() {
+        var buffer = LineBuffer()
+        let parts = ["ab", "c\n\nde\nf", "\n"].map { chunk in
+            buffer.append(Data(chunk.utf8)).map { String(decoding: $0, as: UTF8.self) }
+        }
+        #expect(parts == [[], ["abc", "de"], ["f"]])
+    }
+}
+
+@Suite struct LayoutTests {
+    let notch = NotchMetrics.measure(screenWidth: 1728, safeTop: 32, left: CGRect(x: 0, y: 1085, width: 771.5, height: 32),
+                                     right: CGRect(x: 956.5, y: 1085, width: 771.5, height: 32), menuBarHeight: 33)
+    let plain = NotchMetrics.measure(screenWidth: 1920, safeTop: 0, left: nil, right: nil, menuBarHeight: 24)
+
+    @Test func measuresTheCamera() {
+        #expect(notch == NotchMetrics(width: 186, height: 32, hasNotch: true))
+        #expect(!plain.hasNotch)
+    }
+
+    @Test func idleHidesBehindTheNotch() {
+        let idle = IslandLayout(phase: .idle, metrics: notch)
+        #expect(idle.size == CGSize(width: 186, height: 32))
+        #expect(idle.flare == 0)
+        #expect(IslandLayout(phase: .idle, metrics: plain).size.height < 10)
+    }
+
+    @Test(arguments: [IslandPhase.idle, .compact(wing: 41), .level, .notice, .expanded])
+    func widthsStayEvenSoTheIslandNeverShifts(phase: IslandPhase) {
+        for metrics in [notch, plain] {
+            for hovering in [false, true] {
+                let layout = IslandLayout(phase: phase, metrics: metrics, hovering: hovering)
+                #expect(layout.size.width.truncatingRemainder(dividingBy: 2) == 0)
+                #expect(layout.radius <= layout.size.height)
+            }
+        }
+    }
+}
+
+@Suite struct ClipTests {
+    @Test func classifies() {
+        #expect(Clip.classify(" https://example.com/a ") == .link(URL(string: "https://example.com/a")!))
+        #expect(Clip.classify("#0af") == .color(hex: "#00AAFF"))
+        #expect(Clip.classify("see https://example.com") == .text("see https://example.com"))
+        #expect(Clip.classify("  \n") == nil)
+        #expect(Clip.classify("#hashtag") == .text("#hashtag"))
+        #expect(Clip.classify("file:///etc/passwd") == .text("file:///etc/passwd"))
+    }
+
+    @Test func neverRecordsSecrets() {
+        #expect(!ClipHistory.shouldRecord(types: ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"], sourceBundleID: nil))
+        #expect(!ClipHistory.shouldRecord(types: ["public.utf8-plain-text"], sourceBundleID: "com.bitwarden.desktop"))
+        #expect(ClipHistory.shouldRecord(types: ["public.utf8-plain-text"], sourceBundleID: "com.apple.Safari"))
+    }
+
+    @Test func dedupesKeepsPinsAndRespectsLimit() {
+        var history = ClipHistory(limit: 3)
+        history.record(Clip(content: .text("keep")))
+        history.togglePin(history.clips[0].id)
+        for text in ["a", "b", "c", "a"] { history.record(Clip(content: .text(text))) }
+        #expect(history.clips.map(\.searchText) == ["a", "c", "keep"])
+        #expect(history.matching("").first?.searchText == "keep")
+        history.record(Clip(content: .text("keep")))
+        #expect(history.clips[0].isPinned)
+        history.clearUnpinned()
+        #expect(history.clips.count == 1)
+    }
+
+    @Test func searchNeedsEveryWord() {
+        var history = ClipHistory()
+        history.record(Clip(content: .text("Quarterly report draft")))
+        history.record(Clip(content: .text("Report card")))
+        #expect(history.matching("report quarterly").count == 1)
+        #expect(history.matching("REPORT").count == 2)
+    }
+}
+
+@Suite struct TimerTests {
+    let t0 = Date(timeIntervalSince1970: 0)
+
+    @Test func pausesResumesAndExtends() {
+        var timer = Countdown(minutes: 10, now: t0)
+        #expect(timer.remaining(at: t0.addingTimeInterval(60)) == 540)
+        timer.pause(now: t0.addingTimeInterval(60))
+        #expect(timer.remaining(at: t0.addingTimeInterval(5000)) == 540)
+        timer.resume(now: t0.addingTimeInterval(5000))
+        #expect(timer.remaining(at: t0.addingTimeInterval(5060)) == 480)
+        timer.add(minutes: 5, now: t0.addingTimeInterval(5060))
+        #expect(timer.remaining(at: t0.addingTimeInterval(5060)) == 780)
+        #expect(timer.remaining(at: t0.addingTimeInterval(99999)) == 0)
+    }
+
+    @Test func formats() {
+        #expect(Clock.countdown(1499.2) == "25:00")
+        #expect(Clock.position(3723) == "1:02:03")
+        #expect(Clock.until(t0.addingTimeInterval(61), now: t0) == "in 2 min")
+        #expect(Clock.until(t0.addingTimeInterval(5400), now: t0) == "in 1 h 30 min")
+        #expect(Clock.until(t0, now: t0) == "now")
+    }
+}
+
+@Suite struct ServiceParsingTests {
+    @Test func findsMeetingLinks() {
+        #expect(Meetings.link(in: [nil, "Room 4", "Join: https://us02web.zoom.us/j/123?pwd=x now"])?.host() == "us02web.zoom.us")
+        #expect(Meetings.link(in: ["https://example.com/zoom.us"]) == nil)
+        #expect(Meetings.link(in: ["https://notzoom.us/j/1"]) == nil)
+    }
+
+    @Test func parsesOpenMeteo() throws {
+        let w = try OpenMeteo.weather(from: line(#"{"current":{"time":"x","temperature_2m":9.4,"weather_code":61,"is_day":0},"daily":{"time":["x"],"temperature_2m_max":[12.1],"temperature_2m_min":[6.0]}}"#))
+        #expect(w.summary == "Rain" && w.high == 12.1 && !w.isDay)
+        #expect(try OpenMeteo.places(from: line(#"{"generationtime_ms":0.5}"#)).isEmpty)
+        #expect(OpenMeteo.searchURL("São Paulo")?.absoluteString.contains("S%C3%A3o%20Paulo") == true)
+    }
+
+    @Test func tintFollowsTheCoverAndStaysLegible() {
+        let navy = Palette.tint(rgba: Array(repeating: [10, 20, 90, 255] as [UInt8], count: 64).flatMap { $0 })
+        #expect(navy.blue > navy.red && navy.luminance >= 0.47)
+        let grey = Palette.tint(rgba: Array(repeating: [90, 90, 92, 255] as [UInt8], count: 64).flatMap { $0 })
+        #expect(abs(grey.red - grey.blue) < 0.05)
+        #expect(Palette.tint(rgba: []).luminance > 0.8)
+    }
+
+    @Test func shelfNames() {
+        let taken: Set = ["a.zip", "a 2.zip"]
+        #expect(ShelfNames.unique("a.zip", isTaken: taken.contains) == "a 3.zip")
+        #expect(ShelfNames.fromText("Notes: 1/2\nmore", ext: "txt") == "Notes- 1-2.txt")
+        #expect(ShelfNames.fromText("  ", ext: "txt") == "Snippet.txt")
+        #expect(!ShelfNames.fromText("../../etc", ext: "txt").contains("/"))
+    }
+}

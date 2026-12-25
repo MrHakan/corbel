@@ -1,0 +1,111 @@
+<p align="center"><img src="assets/icon.png" width="112" alt=""></p>
+<h1 align="center">Corbel</h1>
+<p align="center">The space around your Mac's notch, put to use.</p>
+
+<p align="center">
+  <a href="https://github.com/MrHakan/corbel/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/MrHakan/corbel?style=flat-square&color=111827"></a>
+  <a href="https://github.com/MrHakan/corbel/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/MrHakan/corbel/ci.yml?branch=main&style=flat-square&label=CI"></a>
+  <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-111827?style=flat-square&logo=apple">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-111827?style=flat-square"></a>
+</p>
+
+<p align="center"><img src="assets/home.png" width="760" alt="The open island with the current song, the next event and the weather"></p>
+
+Corbel is a free, open source app that lives in the notch. Closed, it shows what's playing, a running timer or the
+volume right beside the camera. Move the pointer there and it opens into a player, a file shelf, your clipboard history
+and a few small tools. Move away and it's gone.
+
+## Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MrHakan/corbel/main/install.sh | bash
+```
+
+This puts the latest release in `/Applications` and starts it. Needs macOS 14 or later, Apple silicon or Intel.
+
+<details>
+<summary>Install by hand</summary>
+
+1. Download `Corbel.zip` from the [latest release](https://github.com/MrHakan/corbel/releases/latest) and move
+   `Corbel.app` to `/Applications`.
+2. Corbel isn't notarized by Apple, so clear the download flag once:
+   `xattr -dr com.apple.quarantine /Applications/Corbel.app`
+3. Open it.
+
+</details>
+
+## What it does
+
+**Music.** Cover, seek bar and controls for whatever is playing, in any app that reports to macOS.
+
+**Shelf.** Drag a file towards the notch and the shelf opens to catch it. Drag it out again wherever you need it, drop it
+on AirDrop, zip a selection, make smaller copies of images or copy the text out of one. Your originals are never moved
+or changed.
+
+<p align="center"><img src="assets/shelf.png" width="760" alt="The shelf with four files, two of them selected"></p>
+
+**Clipboard.** Text, links, colors, images and files you copied, with search and pins. History is kept in memory only and
+is gone when Corbel quits. Copies that password managers mark as secret are skipped.
+
+<p align="center"><img src="assets/clipboard.png" width="760" alt="Clipboard history with text, a link, a color and an image"></p>
+
+**Tools.** A focus timer, keep awake, and a reminder to rest your eyes every 20 minutes.
+
+<p align="center"><img src="assets/tools.png" width="760" alt="Focus timer, keep awake and eye breaks"></p>
+
+**At a glance.** Volume, battery and audio output changes appear beside the camera. Calendar and weather are off until you
+turn them on.
+
+| Volume | Next event |
+|---|---|
+| <img src="assets/volume.png" alt="Volume level on both sides of the notch"> | <img src="assets/notice.png" alt="A meeting reminder with a Join button"> |
+
+Displays without a notch get a slim floating handle that opens the same way.
+
+## Shortcuts
+
+| | |
+|---|---|
+| <kbd>⌃⌥N</kbd> | Open or close the island |
+| <kbd>⌃⌥V</kbd> | Clipboard history, ready to search. <kbd>Return</kbd> copies the first match |
+| <kbd>⌃⌥S</kbd> | Shelf |
+| Two fingers down / up | Open / close, with the pointer on the island |
+
+For scripts and launchers: `corbel://open?tab=shelf`, `corbel://close`, `corbel://timer?minutes=25`, `corbel://timer/stop`,
+`corbel://settings`.
+
+## Permissions and privacy
+
+Corbel has no account, analytics or server. It works without any permission; two optional features ask for one:
+
+| Feature | Permission |
+|---|---|
+| Replacing the macOS volume and brightness overlay | Accessibility |
+| Next event | Calendars |
+
+macOS may also ask before Corbel reads the clipboard; allow it for clipboard history.
+
+It goes online in two cases: weather sends the coordinates of the city you picked to [Open-Meteo](https://open-meteo.com),
+and **Check Now** in the settings asks GitHub for the latest version.
+
+## Build
+
+The Command Line Tools are enough, Xcode isn't needed.
+
+```bash
+source scripts/env.sh      # picks an SDK that works without Xcode
+swift test
+scripts/build-app.sh       # build/Corbel.app
+.build/debug/Corbel --snapshot shots   # draws every state with sample data
+```
+
+`CorbelCore` holds the logic that doesn't need a screen, `Corbel` the app. A new `VERSION` on `main` publishes a release.
+
+## Credits
+
+Since macOS 15.4 apps can't read Now Playing themselves. Corbel uses
+[mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) by Jonas van den Berg (BSD-3-Clause) for that.
+[Sapphire](https://github.com/cshariq/Sapphire) and [Droppy](https://getdroppy.app) inspired the idea; Corbel shares no
+code with either.
+
+[MIT](LICENSE)

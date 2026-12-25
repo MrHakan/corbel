@@ -1,0 +1,134 @@
+import AppKit
+import CorbelCore
+import SwiftUI
+
+/// A borderless panel above the menu bar that never activates the app or steals the keyboard by itself.
+final class IslandPanel: NSPanel {
+    var mayBecomeKey = false
+
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isFloatingPanel = true
+        level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = false
+        isMovable = false
+        hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = true
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        appearance = NSAppearance(named: .darkAqua)
+        title = "Corbel"
+    }
+
+    override var canBecomeKey: Bool { mayBecomeKey }
+    override var canBecomeMain: Bool { false }
+    // AppKit would otherwise push the window below the menu bar.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+@MainActor
+protocol IslandHostDelegate: AnyObject {
+    func pointerEntered()
+    func pointerExited()
+    func swiped(down: Bool)
+    func dragMoved(airDrop: Bool)
+    func dragEnded()
+    func dropped(_ info: NSDraggingInfo, onAirDrop: Bool) -> Bool
+}
+
+/// Holds the SwiftUI island at a constant size, so resizing the window never moves or re-lays out the content.
+/// Handles what SwiftUI is unreliable at in background panels: tracking and file drops (promises included).
+final class IslandHostView: NSView {
+    static let canvas = CGSize(width: 760, height: 320)
+
+    weak var delegate: IslandHostDelegate?
+    /// Where the island is, in this view's coordinates (origin bottom left).
+    var islandRect = CGRect.zero { didSet { if islandRect != oldValue { updateTrackingAreas() } } }
+    /// AirDrop target inside the island, measured by SwiftUI from the top left of the canvas.
+    var airDropFrame: () -> CGRect = { .zero }
+
+    private let hosting: NSView
+    private var tracking: NSTrackingArea?
+    private var isInside = false
+
+    init(content: some View) {
+        let hosting = NSHostingView(rootView: content)
+        hosting.sizingOptions = []
+        hosting.safeAreaRegions = []
+        self.hosting = hosting
+        super.init(frame: .zero)
+        addSubview(hosting)
+        registerForDraggedTypes([.fileURL, .URL, .string, .png, .tiff]
+            + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        hosting.frame = CGRect(x: (newSize.width - Self.canvas.width) / 2, y: newSize.height - Self.canvas.height,
+                               width: Self.canvas.width, height: Self.canvas.height)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        islandRect.contains(convert(point, from: superview)) ? super.hitTest(point) : nil
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    // MARK: Pointer
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: islandRect, options: [.mouseEnteredAndExited, .activeAlways], owner: self)
+        addTrackingArea(area)
+        tracking = area
+        // The island can grow or shrink under a pointer that doesn't move.
+        if let window {
+            let inside = islandRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+            if inside != isInside { setInside(inside) }
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) { setInside(true) }
+    override func mouseExited(with event: NSEvent) { setInside(false) }
+
+    private func setInside(_ inside: Bool) {
+        isInside = inside
+        inside ? delegate?.pointerEntered() : delegate?.pointerExited()
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard event.phase == .changed, abs(event.scrollingDeltaY) > 6, abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else { return }
+        let natural = event.isDirectionInvertedFromDevice ? event.scrollingDeltaY : -event.scrollingDeltaY
+        delegate?.swiped(down: natural > 0)
+    }
+
+    // MARK: Drops
+
+    private func isOnAirDrop(_ info: NSDraggingInfo) -> Bool {
+        let point = hosting.convert(info.draggingLocation, from: nil)
+        let fromTop = CGPoint(x: point.x, y: hosting.isFlipped ? point.y : hosting.bounds.height - point.y)
+        return airDropFrame().contains(fromTop)
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        // Files dragged off the shelf and back again are already here.
+        guard !(sender.draggingSource is ShelfDragSource) else { return [] }
+        delegate?.dragMoved(airDrop: isOnAirDrop(sender))
+        return .copy
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { delegate?.dragEnded() }
+    override func draggingEnded(_ sender: NSDraggingInfo) { delegate?.dragEnded() }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        delegate?.dropped(sender, onAirDrop: isOnAirDrop(sender)) ?? false
+    }
+}

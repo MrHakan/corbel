@@ -1,0 +1,56 @@
+name: Release
+
+# Bump VERSION (and add a CHANGELOG section) on main -> a tested, universal Corbel.zip is published.
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read version
+        id: v
+        run: |
+          v="$(tr -d '[:space:]' < VERSION)"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1; then
+            echo "v$v is already released, nothing to do."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Unit tests
+        if: steps.v.outputs.new == 'true'
+        run: swift test
+      - name: Build universal app
+        if: steps.v.outputs.new == 'true'
+        run: VERSION="${{ steps.v.outputs.version }}" ARCHS="arm64 x86_64" scripts/build-app.sh
+      - name: Package
+        if: steps.v.outputs.new == 'true'
+        run: |
+          cd build
+          ditto -c -k --norsrc --keepParent Corbel.app Corbel.zip
+          shasum -a 256 Corbel.zip > Corbel.zip.sha256
+          cat Corbel.zip.sha256
+      - name: Publish
+        if: steps.v.outputs.new == 'true'
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          awk -v h="## $v" '$0==h {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md
+          printf '\n**Install:** `curl -fsSL https://raw.githubusercontent.com/%s/main/install.sh | bash`\n' "$GITHUB_REPOSITORY" >> notes.md
+          gh release create "v$v" build/Corbel.zip build/Corbel.zip.sha256 \
+            --target "$GITHUB_SHA" --latest --title "Corbel $v" --notes-file notes.md
