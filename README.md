@@ -63,6 +63,16 @@ is gone when Corbel quits. Copies that password managers mark as secret are skip
 
 <p align="center"><img src="assets/tools.png" width="760" alt="Focus timer, keep awake and eye breaks"></p>
 
+**Keep awake.** For a while, until you turn it off, or by itself while a coding agent works on this Mac: Hermes, Claude Code,
+Codex or Antigravity. **Non-stop** goes on with the lid closed, and the screen goes dark at the angle you pick while you close
+it. Both are one press away in the top row of the island.
+
+<p align="center"><img src="assets/awake.png" width="760" alt="The keep awake page: a MacBook from the side, with a handle for the angle where the screen goes dark"></p>
+
+Closed, the Mac sleeps again when the last agent has been quiet for 10 minutes, when the battery is down to 10%, or when macOS
+reports that it is too hot. Leave a closed, working Mac on a desk, not in a bag. Non-stop is new, so try it once before you
+leave something important running.
+
 **Battery.** See health, cycles and temperature, set the limit macOS charges to, and let charging wait while the battery is
 hot. The limit appears where macOS offers one, the heat pause needs macOS 27.
 
@@ -106,6 +116,11 @@ battery at its current charge, put your limit back and remove itself. It runs on
 is back within seconds if Corbel quits or crashes. To remove it, turn the switch off and choose **Remove**, before you
 delete Corbel.
 
+**While agents work** looks at when an agent last wrote to its session folder, never at what it wrote. Hermes keeps a small
+status file with the number of agents at work, and Corbel reads that. **Non-stop** needs no password. It uses the switch macOS
+has for closed Macs on an external display, in a small process of its own ([source](Sources/CorbelLid/main.swift)) that puts
+everything back when Corbel quits or crashes.
+
 macOS may also ask before Corbel reads the clipboard; allow it for clipboard history.
 
 It goes online in three cases: weather sends the coordinates of the city you picked to [Open-Meteo](https://open-meteo.com),
@@ -122,7 +137,8 @@ scripts/build-app.sh       # build/Corbel.app
 .build/debug/Corbel --snapshot shots   # draws every state with sample data
 ```
 
-`CorbelCore` holds the logic that doesn't need a screen, `Corbel` the app, `CorbelCharge` the helper that pauses charging. A new `VERSION` on `main` publishes a release.
+`CorbelCore` holds the logic that doesn't need a screen, `Corbel` the app, `CorbelCharge` the helper that pauses charging,
+`CorbelLid` the one that keeps a closed Mac on. A new `VERSION` on `main` publishes a release.
 
 ## Credits
 

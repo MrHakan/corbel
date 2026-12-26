@@ -569,10 +569,11 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         care.powerChanged(charging)
         await settle()
         #expect(care.isPaused && !care.isIgnored)
-        // The helper went away: ask again.
+        // The helper went away: ask again. The timer may have asked before that as well, if the other suites took long enough.
+        let asked = pauser.log.filter { $0 == "hold" }.count
         pauser.onLost()
         await settle()
-        #expect(care.isPaused && pauser.log.filter { $0 == "hold" }.count == 3)
+        #expect(care.isPaused && pauser.log.filter { $0 == "hold" }.count == asked + 1)
         care.stop()
     }
 }
@@ -587,4 +588,71 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
     func dragMoved(to point: CGPoint) {}
     func dragEnded() {}
     func dropped(_ info: NSDraggingInfo, at point: CGPoint) -> Bool { false }
+}
+
+@MainActor @Suite struct KeepAwakeTests {
+    private final class Lid: LidGuarding {
+        var angle: Int?
+        func hold(angle: Int) { self.angle = angle }
+        func release() { angle = nil }
+    }
+
+    @Test func nonStopAloneTurnsItOnAndOffAgain() {
+        let lid = Lid(), awake = KeepAwake(lid: lid, hasLid: true)
+        defer { awake.quit() }
+        awake.apply(.init(nonStop: true, angle: 60))
+        #expect(awake.isOn && awake.holdsLid && lid.angle == 60)
+        awake.apply(.init(nonStop: true, angle: 30))
+        #expect(lid.angle == 30)
+        awake.apply(.init(nonStop: false, angle: 30))
+        #expect(!awake.isOn && !awake.holdsLid && lid.angle == nil)
+    }
+
+    @Test func whatWasOnBeforeStaysOn() {
+        let lid = Lid(), awake = KeepAwake(lid: lid, hasLid: true)
+        defer { awake.quit() }
+        awake.start()
+        #expect(lid.angle == nil)
+        awake.apply(.init(nonStop: true))
+        awake.apply(.init(nonStop: false))
+        #expect(awake.isOn && lid.angle == nil)
+    }
+
+    @Test func turningItOffEndsNonStopToo() {
+        let lid = Lid(), awake = KeepAwake(lid: lid, hasLid: true)
+        defer { awake.quit() }
+        var ended = 0
+        awake.onEnd = { ended += 1 }
+        awake.apply(.init(nonStop: true))
+        awake.stop()
+        #expect(ended == 1 && lid.angle == nil)
+    }
+
+    @Test func almostEmptyBatteryGivesTheLidBack() {
+        let lid = Lid(), awake = KeepAwake(lid: lid, hasLid: true)
+        defer { awake.quit() }
+        awake.apply(.init(nonStop: true))
+        awake.powerChanged(PowerService.State(percent: 9, isPluggedIn: false, isCharging: false))
+        #expect(lid.angle == nil && awake.isOn)
+        awake.powerChanged(PowerService.State(percent: 9, isPluggedIn: true, isCharging: true))
+        #expect(lid.angle == 45)
+    }
+
+    @Test func followsAgentsThatWriteTheirSessionDown() async throws {
+        let home = try scratch()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let sessions = home.appendingPathComponent(".codex/sessions/2026")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        let lid = Lid(), awake = KeepAwake(lid: lid, watch: AgentWatch(home: home), hasLid: true)
+        defer { awake.quit() }
+        awake.apply(.init(followsAgents: true, nonStop: true))
+        #expect(!awake.isAwake && lid.angle == nil)
+        for turn in 0..<100 where awake.agents.isEmpty {
+            try Data("\(turn)".utf8).write(to: sessions.appendingPathComponent("rollout.jsonl"))
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        #expect(awake.agents == [.codex] && lid.angle == 45 && !awake.isOn)
+        awake.apply(.init(followsAgents: false, nonStop: false))
+        #expect(!awake.isAwake && lid.angle == nil)
+    }
 }

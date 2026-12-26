@@ -71,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             _ = (prefs.music, prefs.clipboard, prefs.calendar, prefs.weather, prefs.place, prefs.fahrenheit)
             _ = (prefs.replaceSystemHUD, prefs.eyeBreaks, prefs.allDisplays, prefs.menuBarIcon)
             _ = (prefs.heatPause, prefs.heatLimit)
+            _ = (prefs.awakeForAgents, prefs.nonStop, prefs.darkAngle)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }

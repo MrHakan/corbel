@@ -1,4 +1,5 @@
 import AppKit
+import CorbelCore
 import ApplicationServices
 
 /// Optional: takes over the volume and brightness keys so macOS doesn't draw its own overlay as well.
@@ -80,26 +81,5 @@ final class MediaKeyTap {
         case 3: return onBrightness(-step)
         default: return onMute()
         }
-    }
-}
-
-/// Built-in display brightness. There is no public API, so the symbols are looked up at run time and
-/// everything degrades to "not handled" if they ever go away.
-enum Brightness {
-    private typealias Get = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
-    private typealias Set = @convention(c) (CGDirectDisplayID, Float) -> Int32
-
-    private static let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY)
-    private static let get = dlsym(handle, "DisplayServicesGetBrightness").map { unsafeBitCast($0, to: Get.self) }
-    private static let set = dlsym(handle, "DisplayServicesSetBrightness").map { unsafeBitCast($0, to: Set.self) }
-
-    static func change(by step: Double) -> Double? {
-        var ids = [CGDirectDisplayID](repeating: 0, count: 8), count: UInt32 = 0
-        CGGetOnlineDisplayList(8, &ids, &count)
-        guard let get, let set, let display = ids.prefix(Int(count)).first(where: { CGDisplayIsBuiltin($0) != 0 }) else { return nil }
-        var value: Float = 0
-        guard get(display, &value) == 0 else { return nil }
-        let next = min(1, max(0, value + Float(step)))
-        return set(display, next) == 0 ? Double(next) : nil
     }
 }

@@ -393,8 +393,6 @@ struct ToolsPage: View {
             Tiles {
                 ToggleTile(symbol: "eye.fill", color: SettingsPage.tools.color, title: "Eye breaks", note: "20 seconds, every 20 minutes", isOn: $prefs.eyeBreaks)
                     .onChange(of: prefs.eyeBreaks) { _, on in if on { scene = .eyes } }
-                ToggleTile(symbol: "cup.and.saucer.fill", color: .brown, title: "Keep awake", note: "While the lid is open",
-                           isOn: Binding { model.awake.isOn } set: { _ in model.awake.toggle() })
                 ActionTile(symbol: "timer", color: .orange, title: "Focus timer", note: model.timer == nil ? "25 minutes" : "Running") {
                     model.timer == nil ? model.startTimer(minutes: 25) : model.cancelTimer()
                 } trailing: { Pill(model.timer == nil ? "Start" : "Stop") }
@@ -439,6 +437,181 @@ struct AlertsPage: View {
                 isTrusted = MediaKeyTap.isTrusted
             }
         }
+    }
+}
+
+// MARK: Keep awake
+
+struct AwakePage: View {
+    let model: AppModel
+    @Bindable var prefs: Prefs
+
+    var body: some View {
+        let awake = model.awake
+        PageLayout(page: .awake, stage: nil) {
+            LidStage(model: model, prefs: prefs)
+            Tiles {
+                ToggleTile(symbol: "cup.and.saucer.fill", color: SettingsPage.awake.color, title: "Keep awake", note: "The screen stays on too",
+                           isOn: Binding { awake.isOn } set: { _ in awake.toggle() })
+                ToggleTile(symbol: "sparkles", color: SettingsPage.look.color, title: "While agents work", note: agentsNote, isOn: $prefs.awakeForAgents)
+            }
+            if awake.hasLid {
+                ToggleTile(symbol: "infinity", color: SettingsPage.alerts.color, title: "Non-stop", note: nonStopNote, isOn: $prefs.nonStop)
+                if awake.hasSensor {
+                    TileLabel(symbol: "macbook", color: .gray, title: "Screen goes dark at", note: "Or drag the handle above") {
+                        Segments(label: "Screen goes dark at", choices: [30, 45, 60, 75].map { ($0, "\($0)°") }, selection: prefs.darkAngle) { prefs.darkAngle = $0 }
+                    }
+                    .modifier(LiftSurface(isLifted: false))
+                }
+                if prefs.nonStop {
+                    Hint(text: "Leave it on a desk. A closed Mac that is working gets too hot in a bag.", symbol: "thermometer.high")
+                }
+            }
+        }
+    }
+
+    private var agentsNote: String {
+        guard prefs.awakeForAgents else { return "Hermes, Claude Code, Codex…" }
+        return model.awake.agents.isEmpty ? "None is working right now" : model.awake.agents.map(\.name).joined(separator: ", ") + " now"
+    }
+
+    private var nonStopNote: String {
+        prefs.awakeForAgents && !model.awake.isOn ? "Lid closed: goes on until your agents are done" : "Goes on with the lid closed, down to \(AwakePlan.reserve)% battery"
+    }
+}
+
+/// The Mac from the side, with its lid the way it is right now. The handle sets where the screen goes dark.
+private struct LidStage: View {
+    let model: AppModel
+    @Bindable var prefs: Prefs
+    @State private var isDragging = false
+    @Environment(\.accent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let size = CGSize(width: 336, height: 196)
+    private static let hinge = CGPoint(x: 206, y: 164)
+    private static let reach: CGFloat = 146
+
+    var body: some View {
+        ZStack {
+            Wallpaper()
+            HStack(spacing: 22) {
+                mac
+                VStack(alignment: .leading, spacing: 13) {
+                    if model.awake.hasSensor { stat(model.awake.lidAngle.map { "\($0)°" }, "Lid now") }
+                    if usesAngle { stat("\(prefs.darkAngle)°", "Screen goes dark") }
+                    Label(status.text, systemImage: status.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                        .padding(.horizontal, 12).frame(height: 26).background(.black.opacity(0.42), in: .capsule)
+                }
+                .frame(width: 196, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity).frame(height: Stage.height)
+        .clipShape(.rect(cornerRadius: 20, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.10)) }
+        .task {
+            while !Task.isCancelled {
+                model.awake.readLid()
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    private var usesAngle: Bool { model.awake.hasLid && model.awake.hasSensor }
+    private var lid: Double { Double(model.awake.lidAngle ?? 104) }
+    private var isDark: Bool { usesAngle && prefs.nonStop && lid < Double(prefs.darkAngle) }
+
+    private var mac: some View {
+        ZStack(alignment: .topLeading) {
+            if usesAngle {
+                Group {
+                    wedge(to: Double(prefs.darkAngle)).fill(.black.opacity(0.34))
+                    arc(from: 0, to: 125).stroke(.white.opacity(0.22), style: .init(lineWidth: 3, lineCap: .round))
+                    arc(from: 0, to: Double(prefs.darkAngle)).stroke(accent, style: .init(lineWidth: 3, lineCap: .round))
+                }
+                .opacity(prefs.nonStop || isDragging ? 1 : 0.55)
+            }
+            // Lid, hinge on its right end.
+            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                .fill(LinearGradient(colors: [Color(white: 0.92), Color(white: 0.66)], startPoint: .top, endPoint: .bottom))
+                .overlay(alignment: .bottom) { Capsule().fill(isDark ? .black : Color(red: 0.55, green: 0.80, blue: 1)).frame(height: 2.5).padding(.horizontal, 7) }
+                .frame(width: 128, height: 7)
+                .rotationEffect(.degrees(lid), anchor: .trailing)
+                .offset(x: Self.hinge.x - 128, y: Self.hinge.y - 3.5)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: lid)
+            RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                .fill(LinearGradient(colors: [Color(white: 0.88), Color(white: 0.56)], startPoint: .top, endPoint: .bottom))
+                .frame(width: 136, height: 10)
+                .offset(x: Self.hinge.x - 132, y: Self.hinge.y + 4)
+                .shadow(color: .black.opacity(0.35), radius: 8, y: 5)
+            if usesAngle { handle }
+        }
+        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+        .accessibilityHidden(!usesAngle)
+    }
+
+    private var handle: some View {
+        let spot = point(Double(prefs.darkAngle), Self.reach)
+        return ZStack {
+            Circle().fill(.white).frame(width: 24, height: 24).shadow(color: .black.opacity(0.35), radius: 4, y: 1)
+            Image(systemName: "moon.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(.black.opacity(0.8))
+        }
+        .scaleEffect(isDragging ? 1.18 : 1)
+        .frame(width: 44, height: 44).contentShape(.circle)
+        .position(spot)
+        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("mac")).onChanged { drag in
+            isDragging = true
+            let angle = atan2(Self.hinge.y - drag.location.y, Self.hinge.x - drag.location.x) * 180 / .pi
+            // Behind or below the Mac counts as the nearest end.
+            set(Int(((angle < -90 ? 180 : angle) / 5).rounded()) * 5)
+        }.onEnded { _ in isDragging = false })
+        .frame(width: Self.size.width, height: Self.size.height)
+        .coordinateSpace(.named("mac"))
+        .animation(.spring(response: 0.25, dampingFraction: 0.75), value: isDragging)
+        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.85), value: prefs.darkAngle)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Screen goes dark at")
+        .accessibilityValue("\(prefs.darkAngle) degrees")
+        .accessibilityAdjustableAction { set(prefs.darkAngle + ($0 == .increment ? 5 : -5)) }
+    }
+
+    private func set(_ angle: Int) {
+        let angle = min(LidDimmer.angles.upperBound, max(LidDimmer.angles.lowerBound, angle))
+        guard angle != prefs.darkAngle else { return }
+        prefs.darkAngle = angle
+        if isDragging, prefs.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+    }
+
+    /// 0° is the closed lid, pointing left.
+    private func point(_ angle: Double, _ radius: CGFloat) -> CGPoint {
+        CGPoint(x: Self.hinge.x - cos(angle * .pi / 180) * radius, y: Self.hinge.y - sin(angle * .pi / 180) * radius)
+    }
+
+    private func arc(from: Double, to: Double) -> Path {
+        Path { $0.addArc(center: Self.hinge, radius: Self.reach, startAngle: .degrees(180 + from), endAngle: .degrees(180 + to), clockwise: false) }
+    }
+
+    private func wedge(to angle: Double) -> Path {
+        Path {
+            $0.move(to: Self.hinge)
+            $0.addArc(center: Self.hinge, radius: Self.reach, startAngle: .degrees(180), endAngle: .degrees(180 + angle), clockwise: false)
+            $0.closeSubpath()
+        }
+    }
+
+    private var status: (text: String, symbol: String) {
+        let awake = model.awake
+        if awake.holdsLid { return (awake.isOn ? "Lid open or closed" : awake.summary, "infinity") }
+        return (awake.summary, awake.isAwake ? "cup.and.saucer.fill" : "moon.zzz.fill")
+    }
+
+    private func stat(_ value: String?, _ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value ?? "–").font(.system(size: 25, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(.white)
+            Text(title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+        }
+        .shadow(color: .black.opacity(0.3), radius: 4, y: 1)
+        .accessibilityElement(children: .combine)
     }
 }
 

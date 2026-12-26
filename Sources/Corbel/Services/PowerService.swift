@@ -1,6 +1,5 @@
 import Foundation
 import IOKit.ps
-import IOKit.pwr_mgt
 import Observation
 import SwiftUI
 
@@ -69,35 +68,4 @@ final class PowerService {
     }
 
     func preview(_ state: State) { self.state = state }
-}
-
-/// Keeps the display and the Mac awake with a regular power assertion, visible in `pmset -g assertions`.
-@MainActor @Observable
-final class KeepAwake {
-    private(set) var isOn = false
-    private(set) var until: Date?
-    @ObservationIgnored private var assertion = IOPMAssertionID(0)
-    @ObservationIgnored private var end: DispatchWorkItem?
-
-    func toggle() { isOn ? stop() : start() }
-
-    func start(minutes: Double? = nil) {
-        stop()
-        guard IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                          "Corbel: Keep Awake" as CFString, &assertion) == kIOReturnSuccess else { return }
-        isOn = true
-        guard let minutes else { return }
-        until = Date().addingTimeInterval(minutes * 60)
-        let work = DispatchWorkItem { [weak self] in self?.stop() }
-        end = work
-        DispatchQueue.main.asyncAfter(wallDeadline: .now() + minutes * 60, execute: work)
-    }
-
-    func stop() {
-        end?.cancel()
-        until = nil
-        guard isOn else { return }
-        IOPMAssertionRelease(assertion)
-        isOn = false
-    }
 }

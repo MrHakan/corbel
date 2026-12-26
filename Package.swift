@@ -8,6 +8,7 @@ let package = Package(
         .target(name: "CorbelCore"),
         .executableTarget(name: "Corbel", dependencies: ["CorbelCore"]),
         .executableTarget(name: "CorbelCharge", dependencies: ["CorbelCore"]),
+        .executableTarget(name: "CorbelLid", dependencies: ["CorbelCore"]),
         .testTarget(name: "CorbelCoreTests", dependencies: ["CorbelCore"]),
         .testTarget(name: "CorbelTests", dependencies: ["Corbel"]),
     ]

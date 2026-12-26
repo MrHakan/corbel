@@ -128,6 +128,7 @@ final class AppModel {
         prefs.weather ? weather.start(place: prefs.place, fahrenheit: prefs.fahrenheit) : weather.stop()
         if prefs.replaceSystemHUD { keys.start() } else { keys.stop() }
         prefs.heatPause && battery.canPause ? battery.start(limit: Double(prefs.heatLimit)) : battery.stop()
+        awake.apply(.init(followsAgents: prefs.awakeForAgents, nonStop: prefs.nonStop, angle: prefs.darkAngle))
         scheduleEyeBreak()
     }
 
@@ -149,7 +150,10 @@ final class AppModel {
             guard let self, prefs.powerNotices else { return }
             show(.notice(change))
         }
-        power.onState = { [weak self] state in self?.battery.powerChanged(state) }
+        power.onState = { [weak self] state in
+            self?.battery.powerChanged(state)
+            self?.awake.powerChanged(state)
+        }
         battery.onPause = { [weak self] temperature in
             guard let self else { return }
             show(.notice(Notice(symbol: "thermometer.high", tint: .orange, title: "Charging paused", detail: "Battery \(degrees(temperature))")), for: 5)
@@ -158,6 +162,9 @@ final class AppModel {
             guard let self else { return }
             show(.notice(Notice(symbol: "thermometer.high", tint: .red, title: "Battery is hot", detail: degrees(temperature))), for: 6)
         }
+        awake.onEnd = { [weak self] in self?.prefs.nonStop = false }
+        // Without an agent to follow, non-stop starts by hand and ends with Corbel.
+        if !prefs.awakeForAgents { prefs.nonStop = false }
         power.start()
         keys.onVolume = { [weak self] step in self?.audio.changeVolume(by: step) ?? false }
         keys.onMute = { [weak self] in self?.audio.toggleMute() ?? false }
@@ -183,7 +190,7 @@ final class AppModel {
         media.stop()
         shelf.converter.stop()
         keys.stop()
-        awake.stop()
+        awake.quit()
         battery.stop()
     }
 

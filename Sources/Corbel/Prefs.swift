@@ -42,6 +42,11 @@ final class Prefs {
     var heatPause: Bool { didSet { store.set(heatPause, forKey: "heatPause") } }
     /// °C
     var heatLimit: Int { didSet { store.set(heatLimit, forKey: "heatLimit") } }
+    var awakeForAgents: Bool { didSet { store.set(awakeForAgents, forKey: "awakeForAgents") } }
+    /// Awake also means with the lid closed.
+    var nonStop: Bool { didSet { store.set(nonStop, forKey: "nonStop") } }
+    /// Degrees. The lid is this far open when the screen goes dark.
+    var darkAngle: Int { didSet { store.set(darkAngle, forKey: "darkAngle") } }
     var calendar: Bool { didSet { store.set(calendar, forKey: "calendar") } }
     var weather: Bool { didSet { store.set(weather, forKey: "weather") } }
     var fahrenheit: Bool { didSet { store.set(fahrenheit, forKey: "fahrenheit") } }
@@ -71,6 +76,9 @@ final class Prefs {
         deviceNotices = flag("deviceNotices", true)
         heatPause = flag("heatPause", false)
         heatLimit = store.object(forKey: "heatLimit") as? Int ?? 35
+        awakeForAgents = flag("awakeForAgents", false)
+        nonStop = flag("nonStop", false)
+        darkAngle = min(LidDimmer.angles.upperBound, max(LidDimmer.angles.lowerBound, store.object(forKey: "darkAngle") as? Int ?? 45))
         calendar = flag("calendar", false)
         weather = flag("weather", false)
         fahrenheit = flag("fahrenheit", Locale.current.measurementSystem == .us)

@@ -60,13 +60,19 @@ enum Snapshots {
             model.startTimer(minutes: 25)
             (presenter.isExpanded, presenter.tab) = (true, .tools)
         }
+        shot("tools-agents", tall) { model, presenter in
+            (model.prefs.awakeForAgents, model.prefs.nonStop) = (true, true)
+            model.awake.preview(.init(followsAgents: true, nonStop: true), agents: [.hermes])
+            (presenter.isExpanded, presenter.tab) = (true, .tools)
+        }
         shot("tools-idle", tall) { _, presenter in (presenter.isExpanded, presenter.tab) = (true, .tools) }
         shot("floating-music", short, plain) { _, _ in }
         shot("floating-home", tall, plain) { _, presenter in presenter.isExpanded = true }
         for page in SettingsPage.allCases {
             let model = Demo.model()
             (model.prefs.calendar, model.prefs.weather, model.prefs.place) = (true, true, Demo.place)
-            model.prefs.heatPause = true
+            (model.prefs.heatPause, model.prefs.awakeForAgents, model.prefs.nonStop) = (true, true, true)
+            model.awake.preview(.init(followsAgents: true, nonStop: true), agents: [.hermes])
             write(SettingsView(model: model, page: page), size: SettingsView.size, to: folder.appendingPathComponent("settings-\(page.rawValue).png"))
         }
     }

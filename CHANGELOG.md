@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0
+
+- **Keep awake while agents work.** The Mac stays on while Hermes, Claude Code, Codex or Antigravity is at work on it, and may
+  sleep again once they are done. The screen can go off meanwhile. Off until you turn it on.
+- **Non-stop** goes on with the lid closed. The screen goes dark at the angle you pick while you close the lid, and comes back
+  when you open it. Ends at 10% battery or when macOS reports that the Mac is too hot, and lid sleep is back right away if
+  Corbel quits or crashes. This one is new: try it once with the lid closed before you leave something important running.
+- Keep awake and Non-stop have buttons in the top row of the island, on every tab.
+- New **Keep awake** page in the settings, with the lid drawn the way it is right now. Drag the handle to set the angle.
+
 ## 1.3.0
 
 - New **Battery** page in the settings: health, charge cycles and temperature at a glance.

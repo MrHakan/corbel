@@ -58,12 +58,20 @@ struct ExpandedView: View {
                     Label("\(power.percent)%", systemImage: model.battery.isPaused ? "thermometer.high" : PowerService.symbol(power))
                         .help(model.battery.isPaused ? "Charging waits until the battery is cooler" : "")
                 }
-                Button { presenter.close(); model.openSettings() } label: {
-                    Image(systemName: "gearshape.fill").font(.system(size: 12, weight: .semibold))
+                HStack(spacing: 2) {
+                    quick("Keep awake", model.awake.isAwake ? "cup.and.saucer.fill" : "cup.and.saucer", isOn: model.awake.isAwake, help: "Keep awake: \(model.awake.summary)") {
+                        model.awake.toggle()
+                    }
+                    if model.awake.hasLid {
+                        quick("Non-stop", "infinity", isOn: model.prefs.nonStop, help: "Non-stop: stays on with the lid closed") { model.prefs.nonStop.toggle() }
+                    }
+                    Button { presenter.close(); model.openSettings() } label: {
+                        Image(systemName: "gearshape.fill").font(.system(size: 12, weight: .semibold))
+                    }
+                    .buttonStyle(IconButton(size: 26))
+                    .help("Settings")
+                    .accessibilityLabel("Settings")
                 }
-                .buttonStyle(IconButton(size: 26))
-                .help("Settings")
-                .accessibilityLabel("Settings")
             }
             .labelStyle(TightLabel())
             .font(.system(size: 11.5, weight: .medium))
@@ -71,6 +79,17 @@ struct ExpandedView: View {
             .foregroundStyle(Ink.secondary)
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
+    }
+
+    /// On every tab, one press away.
+    private func quick(_ label: String, _ symbol: String, isOn: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(IconButton(size: 26, isOn: isOn, tint: isOn ? model.accent : Ink.primary))
+        .help(help)
+        .accessibilityLabel(label)
+        .accessibilityValue(isOn ? "On" : "Off")
     }
 }
 
@@ -149,11 +168,11 @@ struct HomeTab: View {
                 Image(systemName: "timer").font(.system(size: 17, weight: .medium)).foregroundStyle(Ink.secondary)
             } trailing: { Image(systemName: "play.fill") }
         case .awake:
-            GlanceRow(title: "Keep awake", isOn: model.awake.isOn, hint: model.awake.isOn ? "Turns it off" : "Turns it on") { model.awake.toggle() } detail: {
-                Text(model.awake.isOn ? "On" : "Off")
+            GlanceRow(title: "Keep awake", isOn: model.awake.isAwake, hint: model.awake.isOn ? "Turns it off" : "Turns it on") { model.awake.toggle() } detail: {
+                Text(model.awake.summary)
             } icon: {
-                Image(systemName: model.awake.isOn ? "cup.and.saucer.fill" : "cup.and.saucer").font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(model.awake.isOn ? model.accent : Ink.secondary)
+                Image(systemName: model.awake.isAwake ? "cup.and.saucer.fill" : "cup.and.saucer").font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(model.awake.isAwake ? model.accent : Ink.secondary)
             } trailing: {
                 Image(systemName: "power").foregroundStyle(model.awake.isOn ? model.accent : Ink.secondary)
             }
@@ -354,7 +373,7 @@ struct ToolsTab: View {
     }
 
     private var awake: some View {
-        Card(isOn: model.awake.isOn, action: { model.awake.toggle() }) {
+        Card(isOn: model.awake.isAwake, action: { model.awake.toggle() }) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     title("Keep awake", "cup.and.saucer.fill")
@@ -362,22 +381,28 @@ struct ToolsTab: View {
                     Switch(isOn: model.awake.isOn, tint: model.accent, label: "Keep awake") { model.awake.toggle() }
                 }
                 Spacer(minLength: 0)
-                Group {
-                    if let until = model.awake.until {
-                        Text("Until \(until.formatted(date: .omitted, time: .shortened))")
-                    } else {
-                        Text(model.awake.isOn ? "Until you turn it off" : "Sleeps as usual")
-                    }
-                }
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(model.awake.isOn ? Ink.primary : Ink.tertiary)
+                Text(model.awake.summary).font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
+                    .foregroundStyle(model.awake.isAwake ? Ink.primary : Ink.tertiary)
                 Spacer(minLength: 0)
-                HStack(spacing: 6) {
-                    ForEach([("30 m", 30.0), ("1 h", 60), ("3 h", 180)], id: \.0) { label, minutes in
-                        Button(label) { model.awake.start(minutes: minutes) }.buttonStyle(PillButton(fills: true))
+                VStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        ForEach([("30 m", 30.0), ("1 h", 60), ("3 h", 180)], id: \.0) { label, minutes in
+                            Button(label) { model.awake.start(minutes: minutes) }.buttonStyle(PillButton(fills: true))
+                        }
+                    }
+                    HStack(spacing: 6) {
+                        option("Agents", isOn: model.prefs.awakeForAgents, help: "Stays awake while a coding agent works") { model.prefs.awakeForAgents.toggle() }
+                        if model.awake.hasLid {
+                            option("Non-stop", isOn: model.prefs.nonStop, help: "Stays on with the lid closed") { model.prefs.nonStop.toggle() }
+                        }
                     }
                 }
             }
         }
+    }
+
+    private func option(_ label: String, isOn: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(label, action: action).buttonStyle(PillButton(prominent: isOn, fills: true)).help(help).accessibilityValue(isOn ? "On" : "Off")
     }
 
     private var eyes: some View {

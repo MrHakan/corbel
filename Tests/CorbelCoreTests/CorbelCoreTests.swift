@@ -335,3 +335,59 @@ private func line(_ json: String) -> Data { Data(json.utf8) }
         #expect(ChargeHold(store: stubborn).hold(percent: 60) == nil && stubborn.saved == nil)
     }
 }
+
+@Suite struct AwakeTests {
+    private func plan(on: Bool = false, agents: Bool = false, nonStop: Bool = false, percent: Int? = 60, plugged: Bool = false, hot: Bool = false) -> [Bool] {
+        let plan = AwakePlan(isOn: on, agentsWork: agents, nonStop: nonStop, percent: percent, isPluggedIn: plugged, isOverheating: hot)
+        return [plan.display, plan.system, plan.lid]
+    }
+
+    @Test func plans() {
+        #expect(plan() == [false, false, false])
+        #expect(plan(on: true) == [true, true, false])
+        // Agents don't need the screen.
+        #expect(plan(agents: true) == [false, true, false])
+        #expect(plan(agents: true, nonStop: true) == [false, true, true])
+        #expect(plan(on: true, nonStop: true) == [true, true, true])
+        // Nothing to keep going, so the lid does what it always does.
+        #expect(plan(nonStop: true) == [false, false, false])
+    }
+
+    @Test func givesUpBeforeTheBatteryIsEmptyOrTheMacTooHot() {
+        #expect(plan(agents: true, nonStop: true, percent: 10) == [false, false, false])
+        #expect(plan(on: true, nonStop: true, percent: 10) == [true, true, false])
+        #expect(plan(agents: true, nonStop: true, percent: 10, plugged: true) == [false, true, true])
+        #expect(plan(agents: true, nonStop: true, percent: nil) == [false, true, true])
+        #expect(plan(on: true, nonStop: true, plugged: true, hot: true) == [true, true, false])
+    }
+
+    @Test func agentsCountUntilTheyHaveBeenQuietForAWhile() {
+        let now = Date()
+        var activity = AgentActivity()
+        #expect(activity.working(at: now, hermes: false).isEmpty)
+        activity.wrote(.codex, at: now)
+        #expect(activity.working(at: now.addingTimeInterval(599), hermes: true) == [.hermes, .codex])
+        #expect(activity.working(at: now.addingTimeInterval(601), hermes: false).isEmpty)
+    }
+
+    @Test func hermesGateway() {
+        let now = ISO8601DateFormatter().date(from: "2026-12-26T14:17:00Z")!
+        func works(_ json: String, alive: Bool = true) -> Bool { HermesGateway.isWorking(Data(json.utf8), now: now) { _ in alive } }
+        let busy = #"{"pid": 7, "active_agents": 3, "active_work": null, "updated_at": "2026-12-26T14:16:49.773533+00:00"}"#
+        #expect(works(busy) && !works(busy, alive: false))
+        #expect(!works(busy.replacingOccurrences(of: ": 3", with: ": 0")))
+        #expect(!works(busy.replacingOccurrences(of: "14:16", with: "14:12")))
+        #expect(works(#"{"pid": 7, "active_agents": 0, "active_work": [{"kind": "cron"}], "updated_at": "2026-12-26T14:16:49+00:00"}"#))
+        #expect(!works("{}") && !works("not json"))
+    }
+
+    @Test func screenGoesDarkOnTheWayDown() {
+        var dimmer = LidDimmer(angle: 45)
+        var seen: [Bool] = []
+        for lid in [104, 45, 44, nil, 47, 49, 50, 3, 0, 60] as [Int?] {
+            dimmer.update(lid: lid)
+            seen.append(dimmer.isDark)
+        }
+        #expect(seen == [false, false, true, true, true, true, false, true, true, false])
+    }
+}
